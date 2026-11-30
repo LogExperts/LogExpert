@@ -1,25 +1,40 @@
 namespace LogExpert.UI.Controls.LogWindow;
 
 /// <summary>
-/// Pure layout math for the filter row's split container.
+/// Shared sizing, positioning and splitter metrics for both filter panels.
 /// Keeps the text filter (Panel1) from being grown so large that the Panel2 controls
 /// ("Search", the filter checkboxes and the "Show advanced..." button) are pushed
 /// outside the visible area of the application.
 /// </summary>
-internal static class FilterSplitterLayout
+internal static class FilterPanelMetrics
 {
-    public static int FitInputWidth (int desiredWidth, int availableWidth, int minimumWidth = 60)
+    public static int ContentBottom (IEnumerable<Control> controls)
+    {
+        return controls.Max(control => control.Bottom);
+    }
+
+    public static int FitInputWidth (int desiredWidth, int availableWidth, int minimumWidth)
     {
         return Math.Max(minimumWidth, Math.Min(desiredWidth, availableWidth));
     }
 
     public static (int Panel1, int Panel2) FitPanelMinimums (int desiredPanel1Minimum, int desiredPanel2Minimum, int containerWidth, int splitterWidth)
     {
-        // Preserve the input minimum first. Below that width even the input must shrink;
-        // the remaining space is all that can safely be reserved for the button panel.
+        // Reserve the button panel first to prevent Advanced from overlapping the filter-count label.
         var available = Math.Max(0, containerWidth - splitterWidth);
-        var panel1 = Math.Min(desiredPanel1Minimum, available);
-        return (panel1, Math.Min(desiredPanel2Minimum, available - panel1));
+        var panel2 = Math.Min(desiredPanel2Minimum, available);
+        return (Math.Min(desiredPanel1Minimum, available - panel2), panel2);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static void ApplyPanelMinimums (SplitContainer container, int desiredPanel1Minimum, int desiredPanel2Minimum)
+    {
+        var minimums = FitPanelMinimums(desiredPanel1Minimum, desiredPanel2Minimum, container.ClientSize.Width, container.SplitterWidth);
+        // Clear old constraints before applying the new, jointly fitted pair.
+        container.Panel1MinSize = 0;
+        container.Panel2MinSize = 0;
+        container.Panel2MinSize = minimums.Panel2;
+        container.Panel1MinSize = minimums.Panel1;
     }
 
     public static (int[] Widths, int TotalWidth) MeasureGroups ((int LabelWidth, int ControlWidth)[] groups, int gap)
