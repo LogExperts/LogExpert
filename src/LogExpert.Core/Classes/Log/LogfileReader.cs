@@ -1171,7 +1171,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
         try
         {
             using var fileStream = logFileInfo.OpenStream();
-            using var reader = GetLogStreamReader(fileStream, EncodingOptions) as ILogStreamReaderMemory;
+            using var reader = GetLogStreamReader(fileStream, EncodingOptions);
 
             reader.Position = filePos;
             _fileLength = logFileInfo.Length;
@@ -1270,7 +1270,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
 
                         // Detach char blocks from the reader and attach to the completed buffer.
                         // Must happen before Monitor.Exit so the buffer is still exclusively owned.
-                        logBuffer.AttachCharBlocks(reader.DetachCharBlocks());
+                        AttachReaderBlocks(logBuffer, reader);
 
                         Monitor.Exit(logBuffer);
                         try
@@ -1302,7 +1302,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
                 logBuffer.Size = filePos - logBuffer.StartPos;
 
                 // Attach remaining blocks to the final buffer
-                logBuffer.AttachCharBlocks(reader.DetachCharBlocks());
+                AttachReaderBlocks(logBuffer, reader);
             }
             finally
             {
@@ -1395,10 +1395,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
 
             using Stream fileStream = openendFileStream;
             {
-                //TODO LogStream Reader has to be changed to ILogStreamReaderMemory
-                var reader = GetLogStreamReader(fileStream, EncodingOptions) as ILogStreamReaderMemory;
-
-                using var readerDisposabel = reader as IDisposable;
+                using var reader = GetLogStreamReader(fileStream, EncodingOptions);
                 {
                     var filePos = logBuffer.StartPos;
                     reader.Position = logBuffer.StartPos;
@@ -1433,7 +1430,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
                     }
 
                     // Attach char blocks from the reader to the re-read buffer
-                    logBuffer.AttachCharBlocks(reader.DetachCharBlocks());
+                    AttachReaderBlocks(logBuffer, reader);
 
                     if (maxLinesCount != logBuffer.LineCount)
                     {
@@ -1756,41 +1753,24 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
         return true;
     }
 
-    /// <summary>
-    /// Attempts to read a single line from the specified log stream reader, returning both the line as a string and, if
-    /// available, as a memory buffer without additional allocations.
-    /// </summary>
-    /// <remarks>
-    /// If the reader implements memory-based access, this method avoids unnecessary string allocations by returning the
-    /// line as a ReadOnlyMemory<char>. Otherwise, it falls back to reading the line as a string only. The returned
-    /// memory buffer is only valid until the next read operation on the reader.
-    /// </remarks>
-    /// <param name="reader">The log stream reader from which to read the line. Must not be null.</param>
-    /// <param name="lineNum">
-    /// The zero-based logical line number to associate with the read operation. Used for preprocessing or context.
-    /// </param>
-    /// <param name="realLineNum">
-    /// The zero-based physical line number in the underlying data source. Used for preprocessing or context.
-    /// </param>
-    /// <returns>
-    /// A tuple containing a boolean indicating success, a read-only memory buffer containing the line if available, and
-    /// the line as a string. If the reader supports memory-based access, the memory buffer is populated; otherwise, it
-    /// is null.
-    /// </returns>
-    private (bool Success, ReadOnlyMemory<char> LineMemory, bool wasDropped) ReadLineMemory (ILogStreamReaderMemory reader, int lineNum, int realLineNum)
+    // Memory readers return a slice of their char block, valid until DetachCharBlocks; string readers (XML mode)
+    // return the line string as memory. A line the preprocessor dropped comes back empty with wasDropped set.
+    private (bool Success, ReadOnlyMemory<char> LineMemory, bool wasDropped) ReadLineMemory (ILogStreamReader reader, int lineNum, int realLineNum)
     {
-        if (reader is null)
+        if (reader is not ILogStreamReaderMemory memoryReader)
         {
-            // Fallback to string-based reading if memory reader not available
-            if (ReadLine(reader, lineNum, realLineNum, out var outLine))
+            // String readers (XML mode); a null line after preprocessing means the line was dropped.
+            if (!ReadLine(reader, lineNum, realLineNum, out var outLine))
             {
-                return (true, outLine.AsMemory(), false);
+                return (false, ReadOnlyMemory<char>.Empty, false);
             }
 
-            return (false, ReadOnlyMemory<char>.Empty, false);
+            return outLine is null
+                ? (true, ReadOnlyMemory<char>.Empty, true)
+                : (true, outLine.AsMemory(), false);
         }
 
-        if (!reader.TryReadLine(out var lineMemory))
+        if (!memoryReader.TryReadLine(out var lineMemory))
         {
             return (false, ReadOnlyMemory<char>.Empty, false);
         }
@@ -1809,6 +1789,15 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
         }
 
         return (true, lineMemory, false);
+    }
+
+    // Only memory readers hand out pooled char blocks; string readers own no blocks to transfer.
+    private static void AttachReaderBlocks (LogBuffer logBuffer, ILogStreamReader reader)
+    {
+        if (reader is ILogStreamReaderMemory memoryReader)
+        {
+            logBuffer.AttachCharBlocks(memoryReader.DetachCharBlocks());
+        }
     }
 
 #if DEBUG
