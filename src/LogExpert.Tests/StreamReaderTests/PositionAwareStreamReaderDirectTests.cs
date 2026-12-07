@@ -116,6 +116,24 @@ public class PositionAwareStreamReaderDirectTests
         Assert.That(line2.Span.ToString(), Is.EqualTo("short"));
     }
 
+    // A negative cap counts as 0 on every decode path, so lines come back empty but positions stay exact.
+    [TestCase("ascii\nnext\n", "us-ascii")]
+    [TestCase("utf16\nnext\n", "utf-16")]
+    [TestCase("utf8 ä\nnext\n", "utf-8")]
+    public void TryReadLine_NegativeCap_ReturnsEmptyLines (string text, string encodingName)
+    {
+        var encoding = Encoding.GetEncoding(encodingName);
+        using var stream = new MemoryStream(encoding.GetBytes(text));
+        using var reader = new PositionAwareStreamReaderDirect(stream, new EncodingOptions { Encoding = encoding }, -1);
+
+        Assert.That(reader.TryReadLine(out var line1), Is.True);
+        Assert.That(line1.Length, Is.Zero);
+        Assert.That(reader.Position, Is.EqualTo(encoding.GetByteCount(text[..(text.IndexOf('\n') + 1)])));
+        Assert.That(reader.TryReadLine(out var line2), Is.True);
+        Assert.That(line2.Length, Is.Zero);
+        Assert.That(reader.TryReadLine(out _), Is.False);
+    }
+
     // Issue #762: the cap was static, so the last reader constructed set it for every reader.
     [Test]
     public void TryReadLine_AnotherReaderWithLargerCap_KeepsOwnCap ()

@@ -37,7 +37,37 @@ public class LogfileReaderXmlModeTests
             "<log4j:event logger=\"a\">first</log4j:event>\n<log4j:event logger=\"b\">second</log4j:event>\n",
             Encoding.UTF8);
 
-        using var reader = new LogfileReader(
+        using var reader = CreateXmlReader();
+        reader.ReadFiles();
+
+        Assert.That(reader.LineCount, Is.EqualTo(2));
+        Assert.That(reader.GetLogLineMemory(0)?.FullLine.ToString(), Does.Contain("first"));
+        Assert.That(reader.GetLogLineMemory(1)?.FullLine.ToString(), Does.Contain("second"));
+    }
+
+    // A buffer whose content was evicted is read again through ReReadBuffer, which also used to cast the splitter away.
+    [Test]
+    public void GetLogLineMemory_XmlMode_ReReadsEvictedBuffer ()
+    {
+        File.WriteAllText(_tempFile,
+            "<log4j:event logger=\"a\">first</log4j:event>\n<log4j:event logger=\"b\">second</log4j:event>\n",
+            Encoding.UTF8);
+
+        using var reader = CreateXmlReader();
+        reader.ReadFiles();
+
+        foreach (var buffer in reader.BufferIndex.EnumerateBuffers())
+        {
+            buffer.EvictContent();
+        }
+
+        Assert.That(reader.GetLogLineMemory(0)?.FullLine.ToString(), Does.Contain("first"));
+        Assert.That(reader.GetLogLineMemory(1)?.FullLine.ToString(), Does.Contain("second"));
+    }
+
+    private LogfileReader CreateXmlReader ()
+    {
+        return new LogfileReader(
             _tempFile,
             new EncodingOptions { Encoding = Encoding.UTF8 },
             multiFile: false,
@@ -51,12 +81,6 @@ public class LogfileReaderXmlModeTests
             IsXmlMode = true,
             XmlLogConfig = new PlainXmlConfig()
         };
-
-        reader.ReadFiles();
-
-        Assert.That(reader.LineCount, Is.EqualTo(2));
-        Assert.That(reader.GetLogLineMemory(0)?.FullLine.ToString(), Does.Contain("first"));
-        Assert.That(reader.GetLogLineMemory(1)?.FullLine.ToString(), Does.Contain("second"));
     }
 
     private sealed class PlainXmlConfig : IXmlLogConfiguration

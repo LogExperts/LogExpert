@@ -45,7 +45,8 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
 
         _stream = new BufferedStream(stream);
 
-        MaximumLineLength = maximumLineLength;
+        // A negative cap counts as 0, so every reader can slice with it unchecked.
+        MaximumLineLength = Math.Max(maximumLineLength, 0);
 
         (_preambleLength, Encoding? detectedEncoding) = DetectPreambleLength(_stream);
 

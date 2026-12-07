@@ -1770,9 +1770,8 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
     /// The zero-based physical line number in the underlying data source. Used for preprocessing or context.
     /// </param>
     /// <returns>
-    /// A tuple containing a boolean indicating success, a read-only memory buffer containing the line if available, and
-    /// the line as a string. If the reader supports memory-based access, the memory buffer is populated; otherwise, it
-    /// is null.
+    /// A tuple of success, the line text and whether the preprocessor dropped the line. Memory readers return a slice
+    /// of their char block; string readers (XML mode) return the line string as memory. A dropped line has empty text.
     /// </returns>
     private (bool Success, ReadOnlyMemory<char> LineMemory, bool wasDropped) ReadLineMemory (ILogStreamReader reader, int lineNum, int realLineNum)
     {

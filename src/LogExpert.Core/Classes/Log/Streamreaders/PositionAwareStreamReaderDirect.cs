@@ -38,7 +38,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
     private int _byteEnd;
     private int _scannedBytes;       // bytes after _byteStart already searched without a terminator
     private bool _eof;
-    private bool _lastReadShort;     // the last Read returned less than asked for: the rest of the file is buffered
+    private bool _lastReadShort;     // the last Read returned less than asked for: usually the rest of the file is buffered
     private bool _initialized;
     private bool _truncating;                  // the line in progress is over the cap: its bytes are dropped up to the terminator
     private ReadOnlyMemory<char> _truncatedLine;
@@ -120,9 +120,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
                     continue;
                 }
 
-                lineMemory = _truncating ? _truncatedLine : DecodeLine(hitIndex);
-                _truncating = false;
-                ConsumeBytes(hitIndex + terminatorBytes);
+                lineMemory = TakeLine(hitIndex, terminatorBytes);
                 return true;
             }
 
@@ -131,9 +129,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
                 // Emit remaining content as final line (no trailing newline)
                 if (available > 0 || _truncating)
                 {
-                    lineMemory = _truncating ? _truncatedLine : DecodeLine(available);
-                    _truncating = false;
-                    ConsumeBytes(available);
+                    lineMemory = TakeLine(available, 0);
                     return true;
                 }
 
@@ -232,7 +228,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
 
         // No supported encoding needs more than 4 bytes per char, so this prefix holds the first MaximumLineLength
         // chars complete; the extra 4 bytes keep a character cut at the end beyond the cap. A multiple of every unit size.
-        _truncateAfterBytes = (int)Math.Min((4L * Math.Max(MaximumLineLength, 0)) + 4, 1 << 29);
+        _truncateAfterBytes = (int)Math.Min((4L * MaximumLineLength) + 4, 1 << 29);
     }
 
     // False for encodings like UTF-7 or EBCDIC, whose 0x00–0x7F bytes are not plain ASCII.
@@ -357,6 +353,15 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
         }
     }
 
+    // Ends the line in progress: a truncated line was already decoded when its cut was reached.
+    private ReadOnlyMemory<char> TakeLine (int contentBytes, int terminatorBytes)
+    {
+        var lineMemory = _truncating ? _truncatedLine : DecodeLine(contentBytes);
+        _truncating = false;
+        ConsumeBytes(contentBytes + terminatorBytes);
+        return lineMemory;
+    }
+
     private ReadOnlyMemory<char> Commit (int charCount)
     {
         var lineMemory = _readBlock.AsMemory(_usedChars, charCount);
@@ -400,7 +405,8 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
         }
         else
         {
-            // After a short read the rest of the file is buffered, and no encoding decodes n bytes to more than n + 1 chars.
+            // A short read usually means the rest of the file is buffered, as in a tail poll. It can also come mid-stream
+            // (SFTP), so the block is never smaller than charCount; no encoding decodes n bytes to more than n + 1 chars.
             blockSize = _lastReadShort
                 ? Math.Clamp(_byteEnd - _byteStart + 1, charCount, BLOCK_SIZE)
                 : BLOCK_SIZE;

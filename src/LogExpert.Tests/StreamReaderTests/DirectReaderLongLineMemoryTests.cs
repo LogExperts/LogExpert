@@ -174,7 +174,8 @@ public class DirectReaderLongLineMemoryTests
         RawByteLineOracle.AssertMatches([.. data], EncodingRegistry.GetEncoding(GB18030_CODE_PAGE), maxLineLength);
     }
 
-    // The \r is the last byte of a buffer fill, so its partner arrives with the next refill.
+    // The \r is the last byte of a buffer fill, so its partner arrives with the next refill. With the cap at 100, a \r
+    // after the first fill lands while the line is already being truncated, so a \r\n is split across a refill there.
     [Test]
     public void LongLine_CrAtRefillBoundary_IsClassifiedCorrectly (
         [Values(BYTE_BUFFER_SIZE - 1, (2 * BYTE_BUFFER_SIZE) - 1, (3 * BYTE_BUFFER_SIZE) - 1)] int crOffset,
