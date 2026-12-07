@@ -1753,26 +1753,8 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
         return true;
     }
 
-    /// <summary>
-    /// Attempts to read a single line from the specified log stream reader, returning both the line as a string and, if
-    /// available, as a memory buffer without additional allocations.
-    /// </summary>
-    /// <remarks>
-    /// If the reader implements memory-based access, this method avoids unnecessary string allocations by returning the
-    /// line as a ReadOnlyMemory<char>. Otherwise, it falls back to reading the line as a string only. The returned
-    /// memory buffer is only valid until the next read operation on the reader.
-    /// </remarks>
-    /// <param name="reader">The log stream reader from which to read the line. Must not be null.</param>
-    /// <param name="lineNum">
-    /// The zero-based logical line number to associate with the read operation. Used for preprocessing or context.
-    /// </param>
-    /// <param name="realLineNum">
-    /// The zero-based physical line number in the underlying data source. Used for preprocessing or context.
-    /// </param>
-    /// <returns>
-    /// A tuple of success, the line text and whether the preprocessor dropped the line. Memory readers return a slice
-    /// of their char block; string readers (XML mode) return the line string as memory. A dropped line has empty text.
-    /// </returns>
+    // Memory readers return a slice of their char block, valid until DetachCharBlocks; string readers (XML mode)
+    // return the line string as memory. A line the preprocessor dropped comes back empty with wasDropped set.
     private (bool Success, ReadOnlyMemory<char> LineMemory, bool wasDropped) ReadLineMemory (ILogStreamReader reader, int lineNum, int realLineNum)
     {
         if (reader is not ILogStreamReaderMemory memoryReader)

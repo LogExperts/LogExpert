@@ -405,8 +405,8 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
         }
         else
         {
-            // A short read usually means the rest of the file is buffered, as in a tail poll. It can also come mid-stream
-            // (SFTP), so the block is never smaller than charCount; no encoding decodes n bytes to more than n + 1 chars.
+            // A short read usually means the rest of the file is buffered (tail poll), but not always (SFTP): hence the
+            // charCount floor. No encoding decodes n bytes to more than n + 1 chars.
             blockSize = _lastReadShort
                 ? Math.Clamp(_byteEnd - _byteStart + 1, charCount, BLOCK_SIZE)
                 : BLOCK_SIZE;

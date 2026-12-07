@@ -119,7 +119,7 @@ public class PositionAwareStreamReaderDirectTests
     // A negative cap counts as 0 on every decode path, so lines come back empty but positions stay exact.
     [TestCase("ascii\nnext\n", "us-ascii")]
     [TestCase("utf16\nnext\n", "utf-16")]
-    [TestCase("utf8 ä\nnext\n", "utf-8")]
+    [TestCase("utf32\nnext\n", "utf-32")]
     public void TryReadLine_NegativeCap_ReturnsEmptyLines (string text, string encodingName)
     {
         var encoding = Encoding.GetEncoding(encodingName);

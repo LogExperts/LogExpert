@@ -45,7 +45,7 @@ public class LogfileReaderXmlModeTests
         Assert.That(reader.GetLogLineMemory(1)?.FullLine.ToString(), Does.Contain("second"));
     }
 
-    // A buffer whose content was evicted is read again through ReReadBuffer, which also used to cast the splitter away.
+    // An evicted buffer is read again through ReReadBuffer.
     [Test]
     public void GetLogLineMemory_XmlMode_ReReadsEvictedBuffer ()
     {
