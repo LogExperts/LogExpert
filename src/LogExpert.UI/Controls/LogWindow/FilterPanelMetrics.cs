@@ -1,7 +1,9 @@
+using System.Runtime.Versioning;
+
 namespace LogExpert.UI.Controls.LogWindow;
 
 // Shared sizing, positioning and splitter metrics for both filter panels.
-// Keeps the text filter (Panel1) from being grown so large that the Panel2 controls stay visible.
+// Keeps the text filter (Panel1) from growing so large that the Panel2 controls are pushed out of view.
 internal static class FilterPanelMetrics
 {
     public static int ContentBottom (IEnumerable<Control> controls)
@@ -22,7 +24,7 @@ internal static class FilterPanelMetrics
         return (Math.Min(desiredPanel1Minimum, available - panel2), panel2);
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    [SupportedOSPlatform("windows")]
     public static void ApplyPanelMinimums (SplitContainer container, int desiredPanel1Minimum, int desiredPanel2Minimum)
     {
         var minimums = FitPanelMinimums(desiredPanel1Minimum, desiredPanel2Minimum, container.ClientSize.Width, container.SplitterWidth);
