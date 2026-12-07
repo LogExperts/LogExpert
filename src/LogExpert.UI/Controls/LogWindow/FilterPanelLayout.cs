@@ -2,40 +2,46 @@ using System.Runtime.Versioning;
 
 namespace LogExpert.UI.Controls.LogWindow;
 
-/// <summary>Positions filter controls after WinForms scaling and splitter changes.</summary>
+internal sealed record FilterRowLayoutControls (
+    SplitContainer FilterSplitContainer,
+    Panel FilterInputPanel,
+    ComboBox FilterComboBox,
+    Button SearchButton,
+    Button AdvancedButton,
+    CheckBox CaseSensitiveCheckBox,
+    CheckBox RegexCheckBox,
+    CheckBox TailCheckBox,
+    CheckBox SyncCheckBox,
+    Label TextFilterLabel,
+    Label FilterCountLabel);
+
+internal sealed record AdvancedFilterLayoutControls (
+    SplitContainer SplitContainer,
+    Panel ProFilterPanel,
+    Panel BackPanel,
+    Panel ProFilterLabel,
+    ComboBox RangeInput,
+    Button FilterToTabButton,
+    Button ColumnButton,
+    CheckBox RangeCheckBox,
+    CheckBox InvertCheckBox,
+    CheckBox ColumnRestrictCheckBox,
+    Label BackSpreadLabel,
+    Label ForeSpreadLabel,
+    Label FuzzyLabel,
+    Label ColumnNamesLabel,
+    Control BackSpreadKnob,
+    Control ForeSpreadKnob,
+    Control FuzzyKnob);
+
+// Positions filter controls after WinForms scaling and splitter changes.
 [SupportedOSPlatform("windows")]
 internal sealed class FilterPanelLayout (
     Control owner,
     Func<int, int> scale,
     Action autoResizeFilterBox,
-    SplitContainer filterSplitContainer,
-    SplitContainer advancedFilterSplitContainer,
-    Panel pnlProFilter,
-    Panel pnlFilterInput,
-    Panel advancedBackPanel,
-    Panel pnlProFilterLabel,
-    ComboBox filterComboBox,
-    ComboBox filterRangeComboBox,
-    Button btnfilterSearch,
-    Button btnAdvanced,
-    Button btnFilterToTab,
-    Button btnColumn,
-    CheckBox filterCaseSensitiveCheckBox,
-    CheckBox filterRegexCheckBox,
-    CheckBox filterTailCheckBox,
-    CheckBox syncFilterCheckBox,
-    CheckBox rangeCheckBox,
-    CheckBox invertFilterCheckBox,
-    CheckBox columnRestrictCheckBox,
-    Label lblTextFilter,
-    Label lblFilterCount,
-    Label lblBackSpread,
-    Label lblForeSpread,
-    Label lblfuzzy,
-    Label columnNamesLabel,
-    Control knobControlFilterBackSpread,
-    Control knobControlFilterForeSpread,
-    Control knobControlFuzzy)
+    FilterRowLayoutControls filterRow,
+    AdvancedFilterLayoutControls advancedFilter)
 {
     private const int FILTER_ADVANCED_PANEL_BOTTOM_MARGIN = 1;
     private const int FILTER_INPUT_PANEL_BOTTOM_MARGIN = 1;
@@ -44,6 +50,39 @@ internal sealed class FilterPanelLayout (
     private const int FILTER_RANGE_INPUT_WIDTH = 207;
     private const int MINIMUM_FILTER_INPUT_WIDTH = 60;
     private bool _isFilterLayoutInProgress;
+    private readonly (Control Label, Control Knob)[] SpreadGroups =
+        [(advancedFilter.BackSpreadLabel, advancedFilter.BackSpreadKnob),
+         (advancedFilter.ForeSpreadLabel, advancedFilter.ForeSpreadKnob),
+         (advancedFilter.FuzzyLabel, advancedFilter.FuzzyKnob)];
+
+    private SplitContainer filterSplitContainer => filterRow.FilterSplitContainer;
+    private SplitContainer advancedFilterSplitContainer => advancedFilter.SplitContainer;
+    private Panel pnlProFilter => advancedFilter.ProFilterPanel;
+    private Panel pnlFilterInput => filterRow.FilterInputPanel;
+    private Panel advancedBackPanel => advancedFilter.BackPanel;
+    private Panel pnlProFilterLabel => advancedFilter.ProFilterLabel;
+    private ComboBox filterComboBox => filterRow.FilterComboBox;
+    private ComboBox filterRangeComboBox => advancedFilter.RangeInput;
+    private Button btnfilterSearch => filterRow.SearchButton;
+    private Button btnAdvanced => filterRow.AdvancedButton;
+    private Button btnFilterToTab => advancedFilter.FilterToTabButton;
+    private Button btnColumn => advancedFilter.ColumnButton;
+    private CheckBox filterCaseSensitiveCheckBox => filterRow.CaseSensitiveCheckBox;
+    private CheckBox filterRegexCheckBox => filterRow.RegexCheckBox;
+    private CheckBox filterTailCheckBox => filterRow.TailCheckBox;
+    private CheckBox syncFilterCheckBox => filterRow.SyncCheckBox;
+    private CheckBox rangeCheckBox => advancedFilter.RangeCheckBox;
+    private CheckBox invertFilterCheckBox => advancedFilter.InvertCheckBox;
+    private CheckBox columnRestrictCheckBox => advancedFilter.ColumnRestrictCheckBox;
+    private Label lblTextFilter => filterRow.TextFilterLabel;
+    private Label lblFilterCount => filterRow.FilterCountLabel;
+    private Label lblBackSpread => advancedFilter.BackSpreadLabel;
+    private Label lblForeSpread => advancedFilter.ForeSpreadLabel;
+    private Label lblfuzzy => advancedFilter.FuzzyLabel;
+    private Label columnNamesLabel => advancedFilter.ColumnNamesLabel;
+    private Control knobControlFilterBackSpread => advancedFilter.BackSpreadKnob;
+    private Control knobControlFilterForeSpread => advancedFilter.ForeSpreadKnob;
+    private Control knobControlFuzzy => advancedFilter.FuzzyKnob;
 
     public int GetDesiredSplitterDistance (int desired, bool showAdvanced)
     {
@@ -145,11 +184,6 @@ internal sealed class FilterPanelLayout (
         return FilterPanelMetrics.MeasureGroups(SpreadGroups.Select(group => (group.Label.Width, group.Knob.Width)).ToArray(), FILTER_CONTROL_GAP);
     }
 
-    private readonly (Control Label, Control Knob)[] SpreadGroups =
-        [(lblBackSpread, knobControlFilterBackSpread),
-         (lblForeSpread, knobControlFilterForeSpread),
-         (lblfuzzy, knobControlFuzzy)];
-
     private int PreferredRangeInputWidth => scale(FILTER_RANGE_INPUT_WIDTH);
 
     private int GetFilterControlLeft (Control control)
@@ -197,9 +231,9 @@ internal sealed class FilterPanelLayout (
 
         // Keep Panel2 wide enough that the rightmost left-anchored control never overlaps the filter-count label.
         var desiredPanel2Minimum = FilterPanelMetrics.RequiredPanel2Width(btnAdvanced.Right, lblFilterCount.Width, FILTER_CONTROL_GAP);
-        // Reserve the label plus 100 screen pixels for the input when the button panel leaves enough room.
+        // Reserve the label plus a DPI-scaled 100 logical pixels for the input when Panel2 leaves room.
         FilterPanelMetrics.ApplyPanelMinimums(filterSplitContainer,
-            filterComboBox.Left + MINIMUM_FILTER_TEXT_BOX_WIDTH, desiredPanel2Minimum);
+            filterComboBox.Left + scale(MINIMUM_FILTER_TEXT_BOX_WIDTH), desiredPanel2Minimum);
     }
 
 }

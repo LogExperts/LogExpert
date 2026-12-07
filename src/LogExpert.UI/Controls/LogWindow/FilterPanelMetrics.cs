@@ -1,11 +1,7 @@
 namespace LogExpert.UI.Controls.LogWindow;
 
-/// <summary>
-/// Shared sizing, positioning and splitter metrics for both filter panels.
-/// Keeps the text filter (Panel1) from being grown so large that the Panel2 controls
-/// ("Search", the filter checkboxes and the "Show advanced..." button) are pushed
-/// outside the visible area of the application.
-/// </summary>
+// Shared sizing, positioning and splitter metrics for both filter panels.
+// Keeps the text filter (Panel1) from being grown so large that the Panel2 controls stay visible.
 internal static class FilterPanelMetrics
 {
     public static int ContentBottom (IEnumerable<Control> controls)

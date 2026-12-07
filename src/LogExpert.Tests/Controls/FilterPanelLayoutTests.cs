@@ -5,12 +5,11 @@ using NUnit.Framework;
 namespace LogExpert.Tests.Controls;
 
 /// <summary>
-/// Tests for the splitter-distance clamping used by the filter row's split container
-/// (see issue #560). The text filter (Panel1) must not be growable to a size that pushes
-/// the Panel2 controls ("Search", checkboxes, "Show advanced...") outside the app.
+/// Tests for filter panel sizing, splitter behavior, and DPI-aware layout
+/// (including the filter row's Panel2 minimum-width protection from issue #560).
 /// </summary>
 [TestFixture]
-public class FilterSplitterLayoutTests
+public class FilterPanelLayoutTests
 {
     [Test]
     [Apartment(System.Threading.ApartmentState.STA)]
@@ -52,7 +51,22 @@ public class FilterSplitterLayoutTests
         Assert.That(FilterPanelMetrics.FitInputWidth(-10, 0, scaledMinimum), Is.EqualTo(scaledMinimum));
     }
 
-    private static FilterPanelLayout CreateLayout (Panel owner, Action autoResize, out SplitContainer splitter, out ComboBox rangeInput)
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
+    public void Layout_UsesDpiScaledMinimumsForBothFilterInputs ()
+    {
+        using var owner = new Panel();
+        var layout = CreateLayout(owner, () => { }, out var splitter, out var rangeInput, value => value * 2);
+
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+
+        var filterInput = splitter.Panel1.Controls.OfType<ComboBox>().Single();
+        Assert.That(filterInput.Width, Is.EqualTo(120));
+        Assert.That(rangeInput.Width, Is.EqualTo(120));
+        Assert.That(splitter.Panel1MinSize, Is.EqualTo(filterInput.Left + 200));
+    }
+
+    private static FilterPanelLayout CreateLayout (Panel owner, Action autoResize, out SplitContainer splitter, out ComboBox rangeInput, Func<int, int>? scale = null)
     {
         var filterSplitContainer = new SplitContainer();
         owner.Controls.Add(filterSplitContainer);
@@ -135,14 +149,14 @@ public class FilterSplitterLayoutTests
 
         splitter = filterSplitContainer;
         rangeInput = filterRangeComboBox;
-        return new FilterPanelLayout(owner, value => value, autoResize,
-            filterSplitContainer, advancedFilterSplitContainer, pnlProFilter, pnlFilterInput,
-            advancedBackPanel, pnlProFilterLabel, filterComboBox, filterRangeComboBox,
-            btnfilterSearch, btnAdvanced, btnFilterToTab, btnColumn,
-            filterCaseSensitiveCheckBox, filterRegexCheckBox, filterTailCheckBox, syncFilterCheckBox,
-            rangeCheckBox, invertFilterCheckBox, columnRestrictCheckBox, lblTextFilter,
-            lblFilterCount, lblBackSpread, lblForeSpread, lblfuzzy,
-            columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy);
+        return new FilterPanelLayout(owner, scale ?? (value => value), autoResize,
+            new FilterRowLayoutControls(filterSplitContainer, pnlFilterInput, filterComboBox,
+                btnfilterSearch, btnAdvanced, filterCaseSensitiveCheckBox, filterRegexCheckBox,
+                filterTailCheckBox, syncFilterCheckBox, lblTextFilter, lblFilterCount),
+            new AdvancedFilterLayoutControls(advancedFilterSplitContainer, pnlProFilter, advancedBackPanel,
+                pnlProFilterLabel, filterRangeComboBox, btnFilterToTab, btnColumn, rangeCheckBox,
+                invertFilterCheckBox, columnRestrictCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
+                columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy));
     }
 
     [TestCase(207, 300, 207)]
