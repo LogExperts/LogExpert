@@ -342,7 +342,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
     }
 
     // Text that may exceed the cap is decoded into scratch, so the char block holds only the capped text.
-    // Kept apart from DecodeWithEncoding: its try/finally would stop the common path from being inlined.
+    // Kept apart from DecodeWithEncoding so the rental and its try/finally stay off the common path.
     private ReadOnlyMemory<char> DecodeCappedWithEncoding (ReadOnlySpan<byte> bytes, int maxChars)
     {
         var scratch = ArrayPool<char>.Shared.Rent(maxChars);
