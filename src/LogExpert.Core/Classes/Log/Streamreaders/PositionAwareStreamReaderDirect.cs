@@ -332,13 +332,19 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
     private ReadOnlyMemory<char> DecodeWithEncoding (ReadOnlySpan<byte> bytes)
     {
         var maxChars = Encoding.GetMaxCharCount(bytes.Length);
-        if (maxChars <= MaximumLineLength)
+        if (maxChars > MaximumLineLength)
         {
-            EnsureCharCapacity(maxChars);
-            return Commit(Encoding.GetChars(bytes, _readBlock.AsSpan(_usedChars)));
+            return DecodeCappedWithEncoding(bytes, maxChars);
         }
 
-        // Text that may exceed the cap is decoded into scratch, so the char block holds only the capped text.
+        EnsureCharCapacity(maxChars);
+        return Commit(Encoding.GetChars(bytes, _readBlock.AsSpan(_usedChars)));
+    }
+
+    // Text that may exceed the cap is decoded into scratch, so the char block holds only the capped text.
+    // Kept apart from DecodeWithEncoding: its try/finally would stop the common path from being inlined.
+    private ReadOnlyMemory<char> DecodeCappedWithEncoding (ReadOnlySpan<byte> bytes, int maxChars)
+    {
         var scratch = ArrayPool<char>.Shared.Rent(maxChars);
         try
         {

@@ -131,6 +131,7 @@ public class PositionAwareStreamReaderDirectTests
         Assert.That(reader.Position, Is.EqualTo(encoding.GetByteCount(text[..(text.IndexOf('\n') + 1)])));
         Assert.That(reader.TryReadLine(out var line2), Is.True);
         Assert.That(line2.Length, Is.Zero);
+        Assert.That(reader.Position, Is.EqualTo(encoding.GetByteCount(text)));
         Assert.That(reader.TryReadLine(out _), Is.False);
     }
 
