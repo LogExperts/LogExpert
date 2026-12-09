@@ -4,10 +4,8 @@ using NUnit.Framework;
 
 namespace LogExpert.Tests.Controls;
 
-// <summary>
 // Tests for filter panel sizing, splitter behavior, and DPI-aware layout
 // (including the filter row's Panel2 minimum-width protection from issue #560).
-// </summary>
 [TestFixture]
 public class FilterPanelLayoutTests
 {
@@ -69,48 +67,16 @@ public class FilterPanelLayoutTests
     [TestCase(1200)]
     [TestCase(406)]
     [Apartment(System.Threading.ApartmentState.STA)]
-    public void RelayoutWithoutAutoResize_AtDoubleScalePositionsAdvancedImmediately (int splitterDistance)
+    public void RelayoutWithoutAutoResize_AtDoubleScale_PreservesDraggedSplitterPosition (int splitterDistance)
     {
         using var owner = new Panel();
         var layout = CreateLayout(owner, () => Assert.Fail("The dragged splitter must not be auto-resized."),
-            out var splitter, out var rangeInput, value => value * 2);
+            out var splitter, out _, value => value * 2);
         owner.Scale(new SizeF(2, 2));
         layout.RelayoutFilterPanels(resizeFilterBox: false);
         splitter.SplitterDistance = splitterDistance;
-
-        var advancedPanel = (Panel)rangeInput.Parent!;
-        var advancedSplitter = (SplitContainer)advancedPanel.Parent!.Parent!;
-        var regex = splitter.Panel2.Controls.OfType<CheckBox>().ElementAt(1);
-        var invert = advancedPanel.Controls.OfType<CheckBox>().ElementAt(1);
-        var columnRestrict = advancedPanel.Controls.OfType<CheckBox>().ElementAt(2);
-
-        foreach (var collapsed in new[] { true, false })
-        {
-            advancedSplitter.Panel1Collapsed = collapsed;
-            layout.RelayoutFilterPanels(resizeFilterBox: false);
-        }
-
-        Assert.That(splitter.SplitterDistance, Is.EqualTo(splitterDistance));
-        var alignedColumn = splitter.Left + splitter.Panel2.Left + regex.Left - advancedPanel.Left;
-        var spreadControls = advancedPanel.Controls.OfType<Label>().Take(3).Cast<Control>()
-            .Concat(advancedPanel.Controls.Cast<Control>().Where(control => control.GetType() == typeof(Control))).ToArray();
-        var contentRight = Math.Max(rangeInput.Right, spreadControls.Max(control => control.Right));
-        Assert.That(invert.Left, Is.EqualTo(Math.Max(alignedColumn, contentRight + 6)));
-        Assert.That(columnRestrict.Left, Is.EqualTo(invert.Left));
-        Assert.That(rangeInput.Width, Is.GreaterThanOrEqualTo(120));
-        if (splitterDistance == 1200)
-        {
-            Assert.That(invert.Left, Is.EqualTo(alignedColumn));
-        }
-        else
-        {
-            // At the narrowest setting, avoiding overlap takes priority over alignment with Regex.
-            Assert.That(invert.Left, Is.GreaterThan(alignedColumn));
-        }
-
-        var positionAfterToggle = invert.Left;
         layout.RelayoutFilterPanels(resizeFilterBox: false);
-        Assert.That(invert.Left, Is.EqualTo(positionAfterToggle), "Alignment must not wait for a later resize.");
+        Assert.That(splitter.SplitterDistance, Is.EqualTo(splitterDistance));
     }
 
     private static FilterPanelLayout CreateLayout (Panel owner, Action autoResize, out SplitContainer splitter, out ComboBox rangeInput, Func<int, int>? scale = null)

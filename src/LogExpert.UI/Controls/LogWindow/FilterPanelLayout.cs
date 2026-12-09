@@ -90,11 +90,11 @@ internal sealed class FilterPanelLayout (
         try
         {
             LayoutFilterControls();
-            UpdateRangeInputWidth();
+            LayoutAdvancedRow();
             if (resizeFilterBox)
             {
                 autoResizeFilterBox();
-                UpdateRangeInputWidth();
+                LayoutAdvancedRow();
             }
 
             SetFilterInputPanelHeight();
@@ -114,7 +114,7 @@ internal sealed class FilterPanelLayout (
         advancedFilter.BackPanel.Bounds = FilterPanelMetrics.MoveTopPreservingBottom(advancedFilter.BackPanel.Bounds, filterRow.FilterInputPanel.Bottom);
     }
 
-    private void UpdateRangeInputWidth ()
+    private void LayoutAdvancedRow ()
     {
         // Scale the preferred width with DPI, retaining a usable minimum in narrow windows.
         advancedFilter.RangeInput.Width = FilterPanelMetrics.FitInputWidth(PreferredRangeInputWidth, filterRow.FilterComboBox.Width,
@@ -202,7 +202,6 @@ internal sealed class FilterPanelLayout (
 
         // Keep Panel2 wide enough that the rightmost left-anchored control never overlaps the filter-count label.
         var desiredPanel2Minimum = FilterPanelMetrics.RequiredPanel2Width(filterRow.AdvancedButton.Right, filterRow.FilterCountLabel.Width, FILTER_CONTROL_GAP);
-        // Reserve the label plus a DPI-scaled 100 logical pixels for the input when Panel2 leaves room.
         FilterPanelMetrics.ApplyPanelMinimums(filterRow.FilterSplitContainer,
             filterRow.FilterComboBox.Left + scale(MINIMUM_FILTER_TEXT_BOX_WIDTH), desiredPanel2Minimum);
     }

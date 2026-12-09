@@ -1545,7 +1545,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             {
                 var isVertical = splitContainer.Orientation.Equals(Orientation.Vertical);
                 var desired = isVertical ? e.X : e.Y;
-                var containerSize = isVertical ? splitContainer.Width : splitContainer.Height;
+                var containerSize = isVertical ? splitContainer.ClientSize.Width : splitContainer.ClientSize.Height;
 
                 if (FilterPanelMetrics.TryClampSplitterDistance(desired, containerSize, splitContainer.SplitterWidth, splitContainer.Panel1MinSize, splitContainer.Panel2MinSize, out var distance))
                 {
