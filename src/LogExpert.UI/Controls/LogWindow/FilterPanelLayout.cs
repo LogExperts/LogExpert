@@ -98,7 +98,6 @@ internal sealed class FilterPanelLayout (
             }
 
             SetFilterInputPanelHeight();
-            SetAdvancedFilterSplitterDistance();
         }
         finally
         {
@@ -111,7 +110,15 @@ internal sealed class FilterPanelLayout (
         var contentBottom = FilterPanelMetrics.ContentBottom(filterRow.FilterSplitContainer.Panel1.Controls.Cast<Control>()
             .Concat(filterRow.FilterSplitContainer.Panel2.Controls.Cast<Control>()));
         filterRow.FilterInputPanel.Height = contentBottom + FILTER_INPUT_PANEL_BOTTOM_MARGIN;
-        advancedFilter.BackPanel.Bounds = FilterPanelMetrics.MoveTopPreservingBottom(advancedFilter.BackPanel.Bounds, filterRow.FilterInputPanel.Bottom);
+        if (advancedFilter.BackPanel.Parent is { } parent)
+        {
+            advancedFilter.BackPanel.Width = Math.Max(0, parent.ClientSize.Width - advancedFilter.BackPanel.Left);
+        }
+
+        var backPanelBounds = FilterPanelMetrics.MoveTopPreservingBottom(advancedFilter.BackPanel.Bounds, filterRow.FilterInputPanel.Bottom);
+        // Change only vertical bounds so a resize does not reset the panel's left/right anchor distances.
+        advancedFilter.BackPanel.Top = backPanelBounds.Top;
+        advancedFilter.BackPanel.Height = backPanelBounds.Height;
     }
 
     private void LayoutAdvancedRow ()
@@ -179,8 +186,11 @@ internal sealed class FilterPanelLayout (
     {
         // Keep gaps in screen pixels so high-DPI scaling enlarges controls, not empty space between them.
         // AutoSize can shrink buttons after DPI scaling; settle their sizes before using their edges.
+        filterRow.SearchButton.TextImageRelation = TextImageRelation.TextBeforeImage;
+        filterRow.AdvancedButton.TextImageRelation = TextImageRelation.TextBeforeImage;
         filterRow.SearchButton.Size = filterRow.SearchButton.GetPreferredSize(Size.Empty);
         filterRow.AdvancedButton.Size = filterRow.AdvancedButton.GetPreferredSize(Size.Empty);
+        filterRow.FilterCountLabel.Width = MeasureFilterCountWidth(filterRow.FilterCountLabel);
         var nextLeft = filterRow.SearchButton.Right + FILTER_CONTROL_GAP;
         var filterComboBoxRight = filterRow.FilterComboBox.Right;
         filterRow.FilterComboBox.Left = filterRow.TextFilterLabel.Right + FILTER_CONTROL_GAP;
@@ -194,7 +204,7 @@ internal sealed class FilterPanelLayout (
             nextLeft = checkBox.Right + FILTER_CONTROL_GAP;
         }
 
-        foreach (var control in new Control[] { filterRow.TextFilterLabel, filterRow.FilterComboBox, filterRow.AdvancedButton })
+        foreach (var control in new Control[] { filterRow.TextFilterLabel, filterRow.FilterComboBox, filterRow.AdvancedButton, filterRow.FilterCountLabel })
         {
             control.Top = FilterPanelMetrics.CenterVertically(filterRow.SearchButton.Top, filterRow.SearchButton.Height, control.Height);
         }
@@ -204,6 +214,28 @@ internal sealed class FilterPanelLayout (
         var desiredPanel2Minimum = FilterPanelMetrics.RequiredPanel2Width(filterRow.AdvancedButton.Right, filterRow.FilterCountLabel.Width, FILTER_CONTROL_GAP);
         FilterPanelMetrics.ApplyPanelMinimums(filterRow.FilterSplitContainer,
             filterRow.FilterComboBox.Left + scale(MINIMUM_FILTER_TEXT_BOX_WIDTH), desiredPanel2Minimum);
+        filterRow.FilterCountLabel.Left = filterRow.FilterSplitContainer.Panel2.ClientSize.Width - filterRow.FilterCountLabel.Width;
+        filterRow.FilterCountLabel.Visible = filterRow.FilterCountLabel.Left >= filterRow.AdvancedButton.Right + FILTER_CONTROL_GAP;
+    }
+
+    internal static int MeasureFilterCountWidth (Label label)
+    {
+        // Reserve four digits even for an empty/zero count; measure with the current DPI-scaled font.
+        var minimumTextWidth = Enumerable.Range(0, 10)
+            .Max(digit => TextRenderer.MeasureText(new string((char)('0' + digit), 4), label.Font).Width);
+        var borderWidth = label.BorderStyle == BorderStyle.None ? 0 :
+            2 * (label.BorderStyle == BorderStyle.Fixed3D ? SystemInformation.Border3DSize.Width : SystemInformation.BorderSize.Width);
+        return Math.Max(label.GetPreferredSize(Size.Empty).Width,
+            minimumTextWidth + label.Padding.Horizontal + borderWidth);
+    }
+
+    public void SetButtonImage (Button button, Image? image)
+    {
+        // Status images can appear after Load; update both the button and its neighbours.
+        button.Image = image;
+        // Clear WinForms' cached preferred size before measuring the changed image state.
+        button.PerformLayout();
+        RelayoutFilterPanels(resizeFilterBox: false);
     }
 
 }

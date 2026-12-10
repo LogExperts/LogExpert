@@ -11,6 +11,30 @@ public class FilterPanelLayoutTests
 {
     [Test]
     [Apartment(System.Threading.ApartmentState.STA)]
+    public void StatusImages_AppearingAfterLayoutResizeButtonsAndNeighbours ()
+    {
+        using var owner = new Panel();
+        var layout = CreateLayout(owner, () => Assert.Fail("Image changes must not auto-resize the splitter."), out var splitter, out _);
+        var buttons = splitter.Panel2.Controls.OfType<Button>().ToArray();
+        using var image = new Bitmap(32, 24);
+        foreach (var button in buttons)
+        {
+            button.Text = "Search or advanced";
+            layout.RelayoutFilterPanels(resizeFilterBox: false);
+            var textWidth = button.Width;
+            layout.SetButtonImage(button, image);
+            Assert.That(button.Image, Is.SameAs(image));
+            Assert.That(button.Width, Is.GreaterThan(textWidth));
+            Assert.That(button.Size, Is.EqualTo(button.GetPreferredSize(Size.Empty)));
+            Assert.That(button.TextImageRelation, Is.EqualTo(TextImageRelation.TextBeforeImage));
+            layout.SetButtonImage(button, null);
+            Assert.That(button.Image, Is.Null);
+            Assert.That(button.Width, Is.GreaterThanOrEqualTo(textWidth));
+        }
+    }
+
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
     public void RelayoutWithoutAutoResize_PreservesDraggedSplitterPosition ()
     {
         using var owner = new Panel();
@@ -62,6 +86,19 @@ public class FilterPanelLayoutTests
         Assert.That(filterInput.Width, Is.EqualTo(120));
         Assert.That(rangeInput.Width, Is.EqualTo(120));
         Assert.That(splitter.Panel1MinSize, Is.EqualTo(filterInput.Left + 200));
+        using var count = new Label { Text = "0", BorderStyle = BorderStyle.Fixed3D };
+        var shortWidth = FilterPanelLayout.MeasureFilterCountWidth(count);
+        count.Text = "";
+        Assert.That(FilterPanelLayout.MeasureFilterCountWidth(count), Is.EqualTo(shortWidth));
+        count.Text = "88";
+        Assert.That(FilterPanelLayout.MeasureFilterCountWidth(count), Is.EqualTo(shortWidth));
+        count.Text = "8888";
+        Assert.That(FilterPanelLayout.MeasureFilterCountWidth(count), Is.EqualTo(shortWidth));
+        count.Text = "123456789";
+        Assert.That(FilterPanelLayout.MeasureFilterCountWidth(count), Is.GreaterThan(shortWidth));
+        using var largerFont = new Font(count.Font.FontFamily, count.Font.Size * 2);
+        count.Font = largerFont;
+        Assert.That(FilterPanelLayout.MeasureFilterCountWidth(count), Is.GreaterThan(shortWidth));
     }
 
     [TestCase(1200)]
@@ -79,6 +116,31 @@ public class FilterPanelLayoutTests
         Assert.That(splitter.SplitterDistance, Is.EqualTo(splitterDistance));
     }
 
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
+    public void RelayoutAfterWindowNarrowsThenWidens_PreservesAdvancedPanelRightAnchor ()
+    {
+        using var owner = new Panel { ClientSize = new Size(1000, 800) };
+        var layout = CreateLayout(owner, () => { }, out _, out _);
+        var backPanel = owner.Controls.OfType<Panel>().Single(panel => panel.Name == "advancedBackPanel");
+        backPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        backPanel.Bounds = new Rectangle(3, 100, owner.ClientSize.Width - 6, 700);
+
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+        var wideWidth = backPanel.Width;
+
+        owner.ClientSize = new Size(600, 800);
+        owner.PerformLayout();
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+        Assert.That(backPanel.Width, Is.LessThan(wideWidth));
+
+        owner.ClientSize = new Size(1000, 800);
+        owner.PerformLayout();
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+
+        Assert.That(backPanel.Width, Is.EqualTo(wideWidth));
+    }
+
     private static FilterPanelLayout CreateLayout (Panel owner, Action autoResize, out SplitContainer splitter, out ComboBox rangeInput, Func<int, int>? scale = null)
     {
         var filterSplitContainer = new SplitContainer();
@@ -89,7 +151,7 @@ public class FilterPanelLayoutTests
         owner.Controls.Add(pnlProFilter);
         var pnlFilterInput = new Panel();
         owner.Controls.Add(pnlFilterInput);
-        var advancedBackPanel = new Panel();
+        var advancedBackPanel = new Panel { Name = "advancedBackPanel" };
         owner.Controls.Add(advancedBackPanel);
         var pnlProFilterLabel = new Panel();
         owner.Controls.Add(pnlProFilterLabel);

@@ -262,7 +262,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         filterTailCheckBox.Checked = _filterParams.IsFilterTail;
 
         splitContainerLogWindow.Panel2Collapsed = true;
-        _filterPanelLayout.SetAdvancedFilterSplitterDistance();
 
         _timeShiftSyncTask = Task.Factory.StartNew(SyncTimestampDisplayWorker, _cts.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         _tailFollowEngine = new TailFollowEngine(this);
@@ -272,7 +271,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         _advancedButtonImage = btnAdvanced.Image;
         _searchButtonImage = btnfilterSearch.Image;
-        btnfilterSearch.Image = null;
+        _filterPanelLayout.SetButtonImage(btnfilterSearch, null);
 
         dataGridView.EditModeMenuStrip = editModeContextMenuStrip;
         markEditModeToolStripMenuItem.Enabled = true;
@@ -311,6 +310,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         ResumeLayout();
         filterSplitContainer.SplitterMoved += OnFilterSplitterLayoutChanged;
         filterSplitContainer.SizeChanged += OnFilterSplitterLayoutChanged;
+        lblFilterCount.TextChanged += OnFilterCountTextChanged;
     }
 
     #endregion
@@ -728,10 +728,31 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         return "LogWindow#" + FileName;
     }
 
+    private int _dpiBeforeChange;
+    private int _splitterBeforeDpiChange;
+
+    protected override void OnDpiChangedBeforeParent (EventArgs e)
+    {
+        _dpiBeforeChange = DeviceDpi;
+        _splitterBeforeDpiChange = filterSplitContainer.SplitterDistance;
+        base.OnDpiChangedBeforeParent(e);
+    }
+
     protected override void OnDpiChangedAfterParent (EventArgs e)
     {
         base.OnDpiChangedAfterParent(e);
-        _filterPanelLayout.RelayoutFilterPanels();
+        _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
+        if (_dpiBeforeChange > 0)
+        {
+            var desired = (int)Math.Round(_splitterBeforeDpiChange * DeviceDpi / (double)_dpiBeforeChange);
+            if (FilterPanelMetrics.TryClampSplitterDistance(desired, filterSplitContainer.ClientSize.Width,
+                filterSplitContainer.SplitterWidth, filterSplitContainer.Panel1MinSize, filterSplitContainer.Panel2MinSize, out var distance))
+            {
+                filterSplitContainer.SplitterDistance = distance;
+            }
+        }
+        _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
+        _filterPanelLayout.SetAdvancedFilterSplitterDistance();
         ApplyMarkerPreferences();
     }
 
@@ -802,6 +823,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     }
 
     #region Events handler
+
+    [SupportedOSPlatform("windows")]
+    private void OnFilterCountTextChanged (object sender, EventArgs e)
+    {
+        _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
+    }
 
     [SupportedOSPlatform("windows")]
     private void OnFilterSplitterLayoutChanged (object sender, EventArgs e)
@@ -894,6 +921,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         PreferencesChanged(Preferences.Font, setLastColumnWidth, lastColumnWidth, true, SettingsFlags.GuiOrColors);
         _filterPanelLayout.RelayoutFilterPanels();
+        _filterPanelLayout.SetAdvancedFilterSplitterDistance();
     }
 
     [SupportedOSPlatform("windows")]
@@ -1782,6 +1810,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     private void OnLogWindowSizeChanged (object sender, EventArgs e)
     {
+        _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false);
         //AdjustMinimumGridWith();
         AdjustHighlightSplitterWidth();
     }
@@ -1816,7 +1845,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             columnNamesLabel.Text = CalculateColumnNames(_filterParams);
 
             //CheckForFilterDirty(); //!!!GBro: Indicate to redo the search if search columns were changed
-            btnfilterSearch.Image = _searchButtonImage;
+            _filterPanelLayout.SetButtonImage(btnfilterSearch, _searchButtonImage);
             bntSaveFilter.Enabled = false;
         }
     }
@@ -2267,7 +2296,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             ApplyFilterParams();
             CheckForAdvancedButtonDirty();
             CheckForFilterDirty();
-            btnfilterSearch.Image = _searchButtonImage;
+            _filterPanelLayout.SetButtonImage(btnfilterSearch, _searchButtonImage);
             bntSaveFilter.Enabled = false;
             if (hideFilterListOnLoadCheckBox.Checked)
             {
@@ -2421,7 +2450,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnSplitContainerSplitterMoved (object sender, SplitterEventArgs e)
     {
-        _filterPanelLayout.SetAdvancedFilterSplitterDistance();
+        _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
     }
 
     [SupportedOSPlatform("windows")]
@@ -4632,7 +4661,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             _filterParams.SearchText = string.Empty;
             _filterParams.IsRangeSearch = false;
             ClearFilterList();
-            btnfilterSearch.Image = null;
+            _filterPanelLayout.SetButtonImage(btnfilterSearch, null);
             ResetFilterControls();
             bntSaveFilter.Enabled = false;
             return;
@@ -5022,12 +5051,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         if (IsFilterSearchDirty(_filterParams))
         {
-            btnfilterSearch.Image = _searchButtonImage;
+            _filterPanelLayout.SetButtonImage(btnfilterSearch, _searchButtonImage);
             bntSaveFilter.Enabled = false;
         }
         else
         {
-            btnfilterSearch.Image = null;
+            _filterPanelLayout.SetButtonImage(btnfilterSearch, null);
             bntSaveFilter.Enabled = true;
         }
     }
@@ -5211,7 +5240,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         if (show)
         {
             btnAdvanced.Text = Resources.LogWindow_UI_Text_ShowAdvancedFilterPanel_HideAdvanced;
-            btnAdvanced.Image = null;
+            _filterPanelLayout.SetButtonImage(btnAdvanced, null);
         }
         else
         {
@@ -5221,16 +5250,17 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         advancedFilterSplitContainer.Panel1Collapsed = !show;
         _showAdvanced = show;
-        // Toggling Advanced must preserve a splitter position the user dragged manually.
+        // Preserve the dragged splitter, even if Advanced cannot align with Regex until a later auto-resize.
         _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
+        _filterPanelLayout.SetAdvancedFilterSplitterDistance();
     }
 
     [SupportedOSPlatform("windows")]
     private void CheckForAdvancedButtonDirty ()
     {
-        btnAdvanced.Image = IsAdvancedOptionActive() && !_showAdvanced
+        _filterPanelLayout.SetButtonImage(btnAdvanced, IsAdvancedOptionActive() && !_showAdvanced
             ? _advancedButtonImage
-            : null;
+            : null);
     }
 
     [SupportedOSPlatform("windows")]

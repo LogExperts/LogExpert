@@ -8,7 +8,7 @@ internal static class FilterPanelMetrics
 {
     public static int ContentBottom (IEnumerable<Control> controls)
     {
-        return controls.Max(control => control.Bottom);
+        return controls.Where(control => control.Visible).Select(control => control.Bottom).DefaultIfEmpty(0).Max();
     }
 
     public static int FitInputWidth (int desiredWidth, int availableWidth, int minimumWidth)
