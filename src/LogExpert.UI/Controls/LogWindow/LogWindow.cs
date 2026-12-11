@@ -200,7 +200,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             new AdvancedFilterLayoutControls(advancedFilterSplitContainer, pnlProFilter, advancedBackPanel,
                 pnlProFilterLabel, filterRangeComboBox, btnFilterToTab, btnColumn, rangeCheckBox,
                 invertFilterCheckBox, columnRestrictCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
-                columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy));
+                columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy,
+                Math.Max(0, splitContainerLogWindow.Panel2.ClientSize.Width - advancedBackPanel.Right)));
 
         SetResources();
 
@@ -311,6 +312,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         filterSplitContainer.SplitterMoved += OnFilterSplitterLayoutChanged;
         filterSplitContainer.SizeChanged += OnFilterSplitterLayoutChanged;
         lblFilterCount.TextChanged += OnFilterCountTextChanged;
+        splitContainerLogWindow.Panel2.VisibleChanged += OnFilterPanelVisibilityChanged;
     }
 
     #endregion
@@ -827,7 +829,27 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnFilterCountTextChanged (object sender, EventArgs e)
     {
+        if (FilterPanelLayout.MeasureFilterCountWidth(lblFilterCount) == lblFilterCount.Width)
+        {
+            return;
+        }
+
         _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void OnFilterPanelVisibilityChanged (object sender, EventArgs e)
+    {
+        if (!splitContainerLogWindow.Panel2.Visible)
+        {
+            return;
+        }
+
+        _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false);
+        if (_showAdvanced)
+        {
+            _filterPanelLayout?.SetAdvancedFilterSplitterDistance();
+        }
     }
 
     [SupportedOSPlatform("windows")]
@@ -2450,7 +2472,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnSplitContainerSplitterMoved (object sender, SplitterEventArgs e)
     {
-        _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
+        _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false);
+        _filterPanelLayout?.SetAdvancedFilterSplitterDistance();
     }
 
     [SupportedOSPlatform("windows")]

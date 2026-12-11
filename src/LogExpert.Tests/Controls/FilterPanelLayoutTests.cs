@@ -139,6 +139,41 @@ public class FilterPanelLayoutTests
         layout.RelayoutFilterPanels(resizeFilterBox: false);
 
         Assert.That(backPanel.Width, Is.EqualTo(wideWidth));
+        Assert.That(backPanel.Right, Is.EqualTo(owner.ClientSize.Width - 3));
+    }
+
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
+    public void RelayoutWhileParentIsHidden_PreservesFilterInputHeight ()
+    {
+        using var owner = new Panel { Visible = true };
+        var layout = CreateLayout(owner, () => { }, out _, out _);
+        var filterInputPanel = owner.Controls.OfType<Panel>().Single(panel => panel.Name == "filterInputPanel");
+        filterInputPanel.Height = 41;
+
+        owner.Visible = false;
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+        Assert.That(filterInputPanel.Height, Is.EqualTo(41));
+
+        owner.Visible = true;
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+        Assert.That(filterInputPanel.Height, Is.GreaterThan(1));
+    }
+
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
+    public void SetAdvancedFilterSplitterDistance_ParentHidden_PreservesCurrentDistance ()
+    {
+        using var owner = new Panel { Visible = true };
+        var layout = CreateLayout(owner, () => { }, out _, out _);
+        var advancedSplitter = owner.Controls.OfType<SplitContainer>()
+            .Single(container => container.Panel1.Controls.OfType<Panel>().Any(panel => panel.Name == "proFilterPanel"));
+        var before = advancedSplitter.SplitterDistance;
+
+        owner.Visible = false;
+        layout.SetAdvancedFilterSplitterDistance();
+
+        Assert.That(advancedSplitter.SplitterDistance, Is.EqualTo(before));
     }
 
     private static FilterPanelLayout CreateLayout (Panel owner, Action autoResize, out SplitContainer splitter, out ComboBox rangeInput, Func<int, int>? scale = null)
@@ -147,12 +182,14 @@ public class FilterPanelLayoutTests
         owner.Controls.Add(filterSplitContainer);
         var advancedFilterSplitContainer = new SplitContainer();
         owner.Controls.Add(advancedFilterSplitContainer);
-        var pnlProFilter = new Panel();
+        var pnlProFilter = new Panel { Name = "proFilterPanel" };
         owner.Controls.Add(pnlProFilter);
-        var pnlFilterInput = new Panel();
+        var pnlFilterInput = new Panel { Name = "filterInputPanel" };
         owner.Controls.Add(pnlFilterInput);
         var advancedBackPanel = new Panel { Name = "advancedBackPanel" };
         owner.Controls.Add(advancedBackPanel);
+        advancedBackPanel.Left = 3;
+        advancedBackPanel.Width = Math.Max(0, owner.ClientSize.Width - 6);
         var pnlProFilterLabel = new Panel();
         owner.Controls.Add(pnlProFilterLabel);
         var filterComboBox = new ComboBox();
@@ -231,7 +268,8 @@ public class FilterPanelLayoutTests
             new AdvancedFilterLayoutControls(advancedFilterSplitContainer, pnlProFilter, advancedBackPanel,
                 pnlProFilterLabel, filterRangeComboBox, btnFilterToTab, btnColumn, rangeCheckBox,
                 invertFilterCheckBox, columnRestrictCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
-                columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy));
+                columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy,
+                Math.Max(0, owner.ClientSize.Width - advancedBackPanel.Right)));
     }
 
     [TestCase(207, 300, 207)]

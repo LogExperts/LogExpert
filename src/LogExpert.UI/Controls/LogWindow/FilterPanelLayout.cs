@@ -32,7 +32,8 @@ internal sealed record AdvancedFilterLayoutControls (
     Label ColumnNamesLabel,
     Control BackSpreadKnob,
     Control ForeSpreadKnob,
-    Control FuzzyKnob);
+    Control FuzzyKnob,
+    int BackPanelRightMargin = 0);
 
 // Positions filter controls after WinForms scaling and splitter changes.
 [SupportedOSPlatform("windows")]
@@ -50,6 +51,7 @@ internal sealed class FilterPanelLayout (
     private const int FILTER_RANGE_INPUT_WIDTH = 207;
     private const int MINIMUM_FILTER_INPUT_WIDTH = 60;
     private bool _isFilterLayoutInProgress;
+    private readonly Dictionary<Button, Image?> _requestedButtonImages = [];
     private readonly (Control Label, Control Knob)[] _spreadGroups =
         [(advancedFilter.BackSpreadLabel, advancedFilter.BackSpreadKnob),
          (advancedFilter.ForeSpreadLabel, advancedFilter.ForeSpreadKnob),
@@ -69,6 +71,11 @@ internal sealed class FilterPanelLayout (
 
     public void SetAdvancedFilterSplitterDistance ()
     {
+        if (!advancedFilter.ProFilterPanel.Visible)
+        {
+            return;
+        }
+
         var contentBottom = FilterPanelMetrics.ContentBottom(advancedFilter.ProFilterPanel.Controls.Cast<Control>());
         var desired = advancedFilter.ProFilterPanel.Top + contentBottom + FILTER_ADVANCED_PANEL_BOTTOM_MARGIN;
         if (FilterPanelMetrics.TryClampSplitterDistance(desired, advancedFilter.SplitContainer.ClientSize.Height,
@@ -107,12 +114,18 @@ internal sealed class FilterPanelLayout (
 
     private void SetFilterInputPanelHeight ()
     {
+        if (!filterRow.FilterInputPanel.Visible)
+        {
+            return;
+        }
+
         var contentBottom = FilterPanelMetrics.ContentBottom(filterRow.FilterSplitContainer.Panel1.Controls.Cast<Control>()
             .Concat(filterRow.FilterSplitContainer.Panel2.Controls.Cast<Control>()));
         filterRow.FilterInputPanel.Height = contentBottom + FILTER_INPUT_PANEL_BOTTOM_MARGIN;
         if (advancedFilter.BackPanel.Parent is { } parent)
         {
-            advancedFilter.BackPanel.Width = Math.Max(0, parent.ClientSize.Width - advancedFilter.BackPanel.Left);
+            advancedFilter.BackPanel.Width = Math.Max(0,
+                parent.ClientSize.Width - advancedFilter.BackPanel.Left - advancedFilter.BackPanelRightMargin);
         }
 
         var backPanelBounds = FilterPanelMetrics.MoveTopPreservingBottom(advancedFilter.BackPanel.Bounds, filterRow.FilterInputPanel.Bottom);
@@ -231,11 +244,21 @@ internal sealed class FilterPanelLayout (
 
     public void SetButtonImage (Button button, Image? image)
     {
+        if (_requestedButtonImages.TryGetValue(button, out var currentImage) && ReferenceEquals(currentImage, image))
+        {
+            return;
+        }
+
+        _requestedButtonImages[button] = image;
+        var oldPreferredSize = button.GetPreferredSize(Size.Empty);
         // Status images can appear after Load; update both the button and its neighbours.
         button.Image = image;
         // Clear WinForms' cached preferred size before measuring the changed image state.
         button.PerformLayout();
-        RelayoutFilterPanels(resizeFilterBox: false);
+        if (button.GetPreferredSize(Size.Empty) != oldPreferredSize || button.Size != button.GetPreferredSize(Size.Empty))
+        {
+            RelayoutFilterPanels(resizeFilterBox: false);
+        }
     }
 
 }
