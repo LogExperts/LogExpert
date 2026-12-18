@@ -478,20 +478,12 @@ internal partial class SettingsDialog : Form
             _ = row.Cells.Add(cell);
             row.Cells[0].Value = maskEntry.Mask;
 
-            //var currentGroup = _logTabWin.FindHighlightGroup(maskEntry.HighlightGroupName);
             var highlightGroupList = _logTabWin.HighlightGroupList;
-            var currentGroup = highlightGroupList.Count > 0 ? highlightGroupList[0] : new HighlightGroup();
+            var currentGroup = highlightGroupList.Find(group => group.GroupName == maskEntry.HighlightGroupName)
+                ?? (highlightGroupList.Count > 0 ? highlightGroupList[0] : new HighlightGroup());
 
             row.Cells[1].Value = currentGroup.GroupName;
             _ = dataGridViewHighlightMask.Rows.Add(row);
-        }
-
-        var count = dataGridViewHighlightMask.RowCount;
-
-        if (count > 0 && !dataGridViewHighlightMask.Rows[count - 1].IsNewRow)
-        {
-            var comboCell = (DataGridViewComboBoxCell)dataGridViewHighlightMask.Rows[count - 1].Cells[1];
-            comboCell.Value = comboCell.Items[0];
         }
     }
 
