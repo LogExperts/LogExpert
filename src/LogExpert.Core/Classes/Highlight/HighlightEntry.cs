@@ -56,9 +56,9 @@ public class HighlightEntry () : ICloneable
         get
         {
             _regex ??= IsRegex
-                    ? RegexHelper.GetOrCreateCached(SearchText, IsCaseSensitive
+                    ? RegexHelper.GetOrCreateCached(SearchText, (IsCaseSensitive
                         ? RegexOptions.None
-                        : RegexOptions.IgnoreCase)
+                        : RegexOptions.IgnoreCase) | (UseCompiledRegex ? RegexOptions.Compiled : RegexOptions.None))
                     : RegexHelper.GetOrCreateCached(Regex.Escape(SearchText),
                                 IsCaseSensitive
                                 ? RegexOptions.None
@@ -102,6 +102,10 @@ public class HighlightEntry () : ICloneable
     /// the lines stay in the reader and remain eligible for search, filtering and triggers.
     /// </summary>
     public bool IsHideLine { get; set; }
+
+    // Compiles Regex: worth it only for a copy that scans many lines. Not saved and not cloned.
+    [field: NonSerialized]
+    internal bool UseCompiledRegex { get; set; }
 
     public object Clone ()
     {

@@ -3775,6 +3775,15 @@ namespace LogExpert {
         }
         
         /// <summary>
+        ///   查找类似 Applying hide rules... 的本地化字符串。
+        /// </summary>
+        public static string LogWindow_UI_StatusLineText_ApplyingHideRules {
+            get {
+                return ResourceManager.GetString("LogWindow_UI_StatusLineText_ApplyingHideRules", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Invalid regular expression 的本地化字符串。
         /// </summary>
         public static string LogWindow_UI_StatusLineError_InvalidRegularExpression {

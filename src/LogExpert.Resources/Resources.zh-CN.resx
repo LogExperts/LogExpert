@@ -2312,6 +2312,9 @@ YY[YY] = 年
   <data name="LogWindow_UI_StatusLineError_HideRulesFailed" xml:space="preserve">
     <value>无法应用隐藏规则，显示所有行：{0}</value>
   </data>
+  <data name="LogWindow_UI_StatusLineText_ApplyingHideRules" xml:space="preserve">
+    <value>正在应用隐藏规则...</value>
+  </data>
   <data name="HighlightDialog_UI_SelectionHighlight" xml:space="preserve">
     <value>选区高亮（所有分组）</value>
   </data>
