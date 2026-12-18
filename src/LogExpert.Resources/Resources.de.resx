@@ -2387,6 +2387,9 @@ LogExpert neu starten, um die Änderungen zu übernehmen?</value>
   <data name="LogWindow_UI_StatusLineError_HideRulesFailed" xml:space="preserve">
     <value>Ausblendregeln konnten nicht angewendet werden, alle Zeilen werden angezeigt: {0}</value>
   </data>
+  <data name="LogWindow_UI_StatusLineText_ApplyingHideRules" xml:space="preserve">
+    <value>Ausblendregeln werden angewendet...</value>
+  </data>
   <data name="ParamRequesterDialog_UI_Label_ValueForParameterNamed" xml:space="preserve">
     <value>&amp;Wert für "{0}":</value>
   </data>

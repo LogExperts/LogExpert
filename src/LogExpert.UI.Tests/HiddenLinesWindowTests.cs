@@ -9,6 +9,7 @@ using LogExpert.Core.Classes.Highlight;
 using LogExpert.Core.Classes.Persister;
 using LogExpert.Core.Config;
 using LogExpert.Core.Entities;
+using LogExpert.Core.EventArguments;
 using LogExpert.Core.Interfaces;
 using LogExpert.UI.Controls.LogTabWindow;
 using LogExpert.UI.Controls.LogWindow;
@@ -102,6 +103,55 @@ public sealed class HiddenLinesWindowTests : IDisposable
     }
 
     private static string Text (int line) => line % 2 == 1 ? $"DEBUG {line}" : $"INFO {line}";
+
+    [Test]
+    public void RuleChange_ShowsTheScanInStatusLineAndProgressBar_UntilItEnds ()
+    {
+        const int lineCount = 20_000;
+        File.WriteAllLines(_fileName, Enumerable.Range(0, lineCount).Select(Text));
+        _settings.Preferences.HighlightGroupList.Add(new HighlightGroup
+        {
+            GroupName = "hideInfo",
+            HighlightEntryList = [new HighlightEntry { SearchText = "^INFO \\d+$", IsRegex = true, IsHideLine = true }]
+        });
+        var log = Open();
+        var status = string.Empty;
+        ProgressEventArgs? progress = null;
+        log.StatusLineEvent += (_, e) => status = e.StatusText;
+        log.ProgressBarUpdate += (_, e) => progress = e;
+
+        log.SetCurrentHighlightGroup("hideInfo");
+
+        Assert.That(status, Is.EqualTo(Resources.LogWindow_UI_StatusLineText_ApplyingHideRules));
+        Assert.That(progress, Is.Not.Null);
+        Assert.That(progress.Visible, Is.True);
+        Assert.That(progress.MaxValue, Is.EqualTo(lineCount));
+        Assert.That(Grid(log).RowCount, Is.EqualTo(lineCount / 2), "the previous rows stay until the scan ends");
+
+        WaitForVisibility(log);
+
+        Assert.That(status, Is.Empty);
+        Assert.That(progress.Visible, Is.False);
+        Assert.That(DisplayedLineNumber(Grid(log), 0), Is.EqualTo("2"));
+    }
+
+    [Test]
+    public void Load_AfterTheFirstScan_LeavesNoScanIndicator ()
+    {
+        var log = OpenBeforeTheFirstScan(Text);
+        var status = string.Empty;
+        ProgressEventArgs? progress = null;
+        log.StatusLineEvent += (_, e) => status = e.StatusText;
+        log.ProgressBarUpdate += (_, e) => progress = e;
+
+        var loaded = Task.Run(log.WaitForLoadingFinished);
+        PumpUntil(() => loaded.IsCompleted);
+        WaitForVisibility(log);
+
+        Assert.That(log.HiddenLineCount, Is.EqualTo(10_000));
+        Assert.That(status, Is.Empty);
+        Assert.That(progress?.Visible, Is.Not.True);
+    }
 
     [Test]
     public void Load_HideRule_RemovesMatchingRows_AndKeepsOriginalLineNumbers ()

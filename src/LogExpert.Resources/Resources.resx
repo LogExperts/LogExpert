@@ -2421,6 +2421,9 @@ Restart LogExpert to apply changes?</value>
   <data name="LogWindow_UI_StatusLineError_HideRulesFailed" xml:space="preserve">
     <value>Hide rules could not be applied, all lines are shown: {0}</value>
   </data>
+  <data name="LogWindow_UI_StatusLineText_ApplyingHideRules" xml:space="preserve">
+    <value>Applying hide rules...</value>
+  </data>
   <data name="ParamRequesterDialog_UI_Label_ValueForParameterNamed" xml:space="preserve">
     <value>&amp;Value for "{0}":</value>
   </data>

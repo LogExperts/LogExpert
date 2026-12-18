@@ -27,7 +27,7 @@ public static class HighlightEvaluator
 
         if (entry.IsRegex)
         {
-            return entry.Regex.IsMatch(line.Text.ToString());
+            return entry.Regex.IsMatch(line.Text.Span);
         }
 
         var comparison = entry.IsCaseSensitive
