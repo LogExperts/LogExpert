@@ -84,7 +84,7 @@ public class FilterPanelLayoutTests
 
         var filterInput = splitter.Panel1.Controls.OfType<ComboBox>().Single();
         Assert.That(filterInput.Width, Is.EqualTo(120));
-        Assert.That(rangeInput.Width, Is.EqualTo(120));
+        Assert.That(rangeInput.Width, Is.EqualTo(414));
         Assert.That(splitter.Panel1MinSize, Is.EqualTo(filterInput.Left + 200));
         using var count = new Label { Text = "0", BorderStyle = BorderStyle.Fixed3D };
         var shortWidth = FilterPanelLayout.MeasureFilterCountWidth(count);
@@ -118,6 +118,40 @@ public class FilterPanelLayoutTests
 
     [Test]
     [Apartment(System.Threading.ApartmentState.STA)]
+    public void RelayoutWithAdvancedResize_RefitsSplitterToContent ()
+    {
+        using var owner = new Panel { ClientSize = new Size(1800, 800), Visible = true };
+        var layout = CreateLayout(owner, () => { }, out _, out _);
+        var advancedSplitter = owner.Controls.OfType<SplitContainer>()
+            .Single(container => container.Panel1.Controls.OfType<Panel>().Any(panel => panel.Name == "proFilterPanel"));
+        var proFilterPanel = advancedSplitter.Panel1.Controls.OfType<Panel>().Single();
+        proFilterPanel.Controls.Add(new Label { Top = 120, Height = 20, Visible = true });
+        advancedSplitter.Panel1MinSize = 25;
+        advancedSplitter.Panel2MinSize = 25;
+        advancedSplitter.SplitterDistance = 250;
+
+        layout.RelayoutFilterPanels(resizeFilterBox: false, resizeAdvancedPanel: true);
+
+        Assert.That(advancedSplitter.SplitterDistance, Is.EqualTo(141));
+    }
+
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
+    public void RelayoutWithoutAdvancedResize_PreservesDraggedAdvancedSplitterPosition ()
+    {
+        using var owner = new Panel { Visible = true };
+        var layout = CreateLayout(owner, () => { }, out _, out _);
+        var advancedSplitter = owner.Controls.OfType<SplitContainer>()
+            .Single(container => container.Panel1.Controls.OfType<Panel>().Any(panel => panel.Name == "proFilterPanel"));
+        advancedSplitter.SplitterDistance = 70;
+
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+
+        Assert.That(advancedSplitter.SplitterDistance, Is.EqualTo(70));
+    }
+
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
     public void RelayoutAfterWindowNarrowsThenWidens_PreservesAdvancedPanelRightAnchor ()
     {
         using var owner = new Panel { ClientSize = new Size(1000, 800) };
@@ -140,6 +174,20 @@ public class FilterPanelLayoutTests
 
         Assert.That(backPanel.Width, Is.EqualTo(wideWidth));
         Assert.That(backPanel.Right, Is.EqualTo(owner.ClientSize.Width - 3));
+    }
+
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
+    public void RelayoutAtDoubleScale_ScalesAdvancedPanelRightInset ()
+    {
+        using var owner = new Panel { ClientSize = new Size(1000, 800) };
+        var layout = CreateLayout(owner, () => { }, out _, out _, value => value * 2);
+        owner.Scale(new SizeF(2, 2));
+
+        layout.RelayoutFilterPanels(resizeFilterBox: false);
+
+        var backPanel = owner.Controls.OfType<Panel>().Single(panel => panel.Name == "advancedBackPanel");
+        Assert.That(backPanel.Right, Is.EqualTo(owner.ClientSize.Width - 6));
     }
 
     [Test]
@@ -318,16 +366,16 @@ public class FilterPanelLayoutTests
     }
 
     [Test]
-    public void FitPanelMinimums_ReservesButtonsBeforeInput ()
+    public void FitPanelMinimums_PreservesTextInputFloor ()
     {
         var minimums = FilterPanelMetrics.FitPanelMinimums(165, 726, 800, 4);
-        Assert.That(minimums.Panel1, Is.EqualTo(70));
-        Assert.That(minimums.Panel2, Is.EqualTo(726));
+        Assert.That(minimums.Panel1, Is.EqualTo(165));
+        Assert.That(minimums.Panel2, Is.EqualTo(631));
     }
 
     [TestCase(165, 726, 1855, 4, 165, 726)]
-    [TestCase(265, 1452, 1200, 8, 0, 1192)]
-    [TestCase(165, 726, 100, 4, 0, 96)]
+    [TestCase(265, 1452, 1200, 8, 265, 927)]
+    [TestCase(165, 726, 100, 4, 96, 0)]
     [TestCase(165, 726, 0, 4, 0, 0)]
     public void FitPanelMinimums_BothMinimumsFitAvailableWidth (int desired1, int desired2, int width, int splitter, int expected1, int expected2)
     {
@@ -352,8 +400,8 @@ public class FilterPanelLayoutTests
         split.Panel1MinSize = 200;
         split.Panel2MinSize = 500;
         Assert.DoesNotThrow(() => FilterPanelMetrics.ApplyPanelMinimums(split, 265, 1452));
-        Assert.That(split.Panel1MinSize, Is.Zero);
-        Assert.That(split.Panel2MinSize, Is.EqualTo(split.ClientSize.Width - split.SplitterWidth));
+        Assert.That(split.Panel1MinSize, Is.EqualTo(265));
+        Assert.That(split.Panel2MinSize, Is.EqualTo(split.ClientSize.Width - split.SplitterWidth - 265));
     }
 
     [Test]

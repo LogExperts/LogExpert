@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 
 namespace LogExpert.UI.Controls.LogWindow;
@@ -50,6 +52,8 @@ internal sealed class FilterPanelLayout (
     private const int MINIMUM_FILTER_TEXT_BOX_WIDTH = 100;
     private const int FILTER_RANGE_INPUT_WIDTH = 207;
     private const int MINIMUM_FILTER_INPUT_WIDTH = 60;
+    private static readonly ConditionalWeakTable<Font, ConcurrentDictionary<int, int>> MinimumFilterCountWidthCache = new();
+    private bool _advancedSplitterNeedsFit = true;
     private bool _isFilterLayoutInProgress;
     private readonly Dictionary<Button, Image?> _requestedButtonImages = [];
     private readonly (Control Label, Control Knob)[] _spreadGroups =
@@ -73,6 +77,7 @@ internal sealed class FilterPanelLayout (
     {
         if (!advancedFilter.ProFilterPanel.Visible)
         {
+            _advancedSplitterNeedsFit = true;
             return;
         }
 
@@ -83,10 +88,19 @@ internal sealed class FilterPanelLayout (
             advancedFilter.SplitContainer.Panel2MinSize, out var distance))
         {
             advancedFilter.SplitContainer.SplitterDistance = distance;
+            _advancedSplitterNeedsFit = false;
         }
     }
 
-    public void RelayoutFilterPanels (bool resizeFilterBox = true)
+    public void EnsureAdvancedFilterSplitterDistance ()
+    {
+        if (_advancedSplitterNeedsFit)
+        {
+            SetAdvancedFilterSplitterDistance();
+        }
+    }
+
+    public void RelayoutFilterPanels (bool resizeFilterBox = true, bool resizeAdvancedPanel = false)
     {
         if (_isFilterLayoutInProgress)
         {
@@ -105,6 +119,10 @@ internal sealed class FilterPanelLayout (
             }
 
             SetFilterInputPanelHeight();
+            if (resizeAdvancedPanel)
+            {
+                SetAdvancedFilterSplitterDistance();
+            }
         }
         finally
         {
@@ -125,7 +143,7 @@ internal sealed class FilterPanelLayout (
         if (advancedFilter.BackPanel.Parent is { } parent)
         {
             advancedFilter.BackPanel.Width = Math.Max(0,
-                parent.ClientSize.Width - advancedFilter.BackPanel.Left - advancedFilter.BackPanelRightMargin);
+                parent.ClientSize.Width - advancedFilter.BackPanel.Left - scale(advancedFilter.BackPanelRightMargin));
         }
 
         var backPanelBounds = FilterPanelMetrics.MoveTopPreservingBottom(advancedFilter.BackPanel.Bounds, filterRow.FilterInputPanel.Bottom);
@@ -137,8 +155,7 @@ internal sealed class FilterPanelLayout (
     private void LayoutAdvancedRow ()
     {
         // Scale the preferred width with DPI, retaining a usable minimum in narrow windows.
-        advancedFilter.RangeInput.Width = FilterPanelMetrics.FitInputWidth(PreferredRangeInputWidth, filterRow.FilterComboBox.Width,
-            scale(MINIMUM_FILTER_INPUT_WIDTH));
+        advancedFilter.RangeInput.Width = Math.Max(PreferredRangeInputWidth, scale(MINIMUM_FILTER_INPUT_WIDTH));
         LayoutAdvancedFilterControls();
     }
 
@@ -150,8 +167,6 @@ internal sealed class FilterPanelLayout (
         advancedFilter.RangeCheckBox.Left = advancedFilter.RangeInput.Left;
         var alignedColumn = GetFilterControlLeft(filterRow.RegexCheckBox) - GetFilterControlLeft(advancedFilter.ProFilterPanel);
         var groups = MeasureSpreadGroups();
-        advancedFilter.RangeInput.Width = FilterPanelMetrics.FitInputWidth(advancedFilter.RangeInput.Width,
-            alignedColumn - advancedFilter.RangeInput.Left - groups.TotalWidth, scale(MINIMUM_FILTER_INPUT_WIDTH));
         // Position groups from their rendered widths, not the designer's DPI-scaled coordinates.
         var nextLeft = Math.Max(advancedFilter.RangeInput.Right, advancedFilter.RangeCheckBox.Right) + FILTER_CONTROL_GAP;
         foreach (var ((label, knob), width) in _spreadGroups.Zip(groups.Widths))
@@ -234,8 +249,10 @@ internal sealed class FilterPanelLayout (
     internal static int MeasureFilterCountWidth (Label label)
     {
         // Reserve four digits even for an empty/zero count; measure with the current DPI-scaled font.
-        var minimumTextWidth = Enumerable.Range(0, 10)
-            .Max(digit => TextRenderer.MeasureText(new string((char)('0' + digit), 4), label.Font).Width);
+        var minimumTextWidth = MinimumFilterCountWidthCache
+            .GetValue(label.Font, _ => new ConcurrentDictionary<int, int>())
+            .GetOrAdd(label.DeviceDpi, _ => Enumerable.Range(0, 10)
+                .Max(digit => TextRenderer.MeasureText(new string((char)('0' + digit), 4), label.Font).Width));
         var borderWidth = label.BorderStyle == BorderStyle.None ? 0 :
             2 * (label.BorderStyle == BorderStyle.Fixed3D ? SystemInformation.Border3DSize.Width : SystemInformation.BorderSize.Width);
         return Math.Max(label.GetPreferredSize(Size.Empty).Width,

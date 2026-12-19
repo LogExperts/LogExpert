@@ -18,10 +18,10 @@ internal static class FilterPanelMetrics
 
     public static (int Panel1, int Panel2) FitPanelMinimums (int desiredPanel1Minimum, int desiredPanel2Minimum, int containerWidth, int splitterWidth)
     {
-        // Reserve the button panel first to prevent Advanced from overlapping the filter-count label.
         var available = Math.Max(0, containerWidth - splitterWidth);
-        var panel2 = Math.Min(desiredPanel2Minimum, available);
-        return (Math.Min(desiredPanel1Minimum, available - panel2), panel2);
+        var panel1 = Math.Min(desiredPanel1Minimum, available);
+        var panel2 = Math.Min(desiredPanel2Minimum, available - panel1);
+        return (panel1, panel2);
     }
 
     [SupportedOSPlatform("windows")]

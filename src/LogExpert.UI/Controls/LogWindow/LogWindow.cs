@@ -194,6 +194,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         AutoScaleMode = AutoScaleMode.Dpi;
 
         InitializeComponent();
+        var backPanelRightMargin = (int)Math.Round(Math.Max(0,
+            splitContainerLogWindow.Panel2.ClientSize.Width - advancedBackPanel.Right) * 96d / DeviceDpi);
         _filterPanelLayout = new FilterPanelLayout(this, LogicalToDeviceUnits, AutoResizeFilterBox,
             new FilterRowLayoutControls(filterSplitContainer, pnlFilterInput, filterComboBox,
                 btnfilterSearch, btnAdvanced, filterCaseSensitiveCheckBox, filterRegexCheckBox,
@@ -202,7 +204,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 pnlProFilterLabel, filterRangeComboBox, btnFilterToTab, btnColumn, rangeCheckBox,
                 invertFilterCheckBox, columnRestrictCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
                 columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy,
-                Math.Max(0, splitContainerLogWindow.Panel2.ClientSize.Width - advancedBackPanel.Right)));
+                backPanelRightMargin));
 
         SetResources();
 
@@ -744,18 +746,21 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     protected override void OnDpiChangedAfterParent (EventArgs e)
     {
         base.OnDpiChangedAfterParent(e);
+        var previousDpi = _dpiBeforeChange;
+        var previousSplitterDistance = _splitterBeforeDpiChange;
+        _dpiBeforeChange = 0;
+        _splitterBeforeDpiChange = 0;
         _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
-        if (_dpiBeforeChange > 0)
+        if (previousDpi > 0)
         {
-            var desired = (int)Math.Round(_splitterBeforeDpiChange * DeviceDpi / (double)_dpiBeforeChange);
+            var desired = (int)Math.Round(previousSplitterDistance * DeviceDpi / (double)previousDpi);
             if (FilterPanelMetrics.TryClampSplitterDistance(desired, filterSplitContainer.ClientSize.Width,
                 filterSplitContainer.SplitterWidth, filterSplitContainer.Panel1MinSize, filterSplitContainer.Panel2MinSize, out var distance))
             {
                 filterSplitContainer.SplitterDistance = distance;
             }
         }
-        _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false);
-        _filterPanelLayout.SetAdvancedFilterSplitterDistance();
+        _filterPanelLayout.RelayoutFilterPanels(resizeFilterBox: false, resizeAdvancedPanel: true);
         ApplyMarkerPreferences();
     }
 
@@ -849,7 +854,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false);
         if (_showAdvanced)
         {
-            _filterPanelLayout?.SetAdvancedFilterSplitterDistance();
+            _filterPanelLayout?.EnsureAdvancedFilterSplitterDistance();
         }
     }
 
@@ -943,8 +948,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         var lastColumnWidth = Preferences.LastColumnWidth;
 
         PreferencesChanged(Preferences.Font, setLastColumnWidth, lastColumnWidth, true, SettingsFlags.GuiOrColors);
-        _filterPanelLayout.RelayoutFilterPanels();
-        _filterPanelLayout.SetAdvancedFilterSplitterDistance();
+        _filterPanelLayout.RelayoutFilterPanels(resizeAdvancedPanel: true);
     }
 
     [SupportedOSPlatform("windows")]
@@ -1833,7 +1837,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     private void OnLogWindowSizeChanged (object sender, EventArgs e)
     {
-        _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false);
+        _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false, resizeAdvancedPanel: true);
         //AdjustMinimumGridWith();
         AdjustHighlightSplitterWidth();
     }
@@ -7772,6 +7776,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     public void ToggleFilterPanel ()
     {
         splitContainerLogWindow.Panel2Collapsed = !splitContainerLogWindow.Panel2Collapsed;
+        if (!splitContainerLogWindow.Panel2Collapsed && _showAdvanced)
+        {
+            _filterPanelLayout.SetAdvancedFilterSplitterDistance();
+        }
+
         _ = !splitContainerLogWindow.Panel2Collapsed
             ? filterComboBox.Focus()
             : dataGridView.Focus();
