@@ -1,7 +1,10 @@
+using System.Text.RegularExpressions;
+
 using ColumnizerLib;
 
 using LogExpert.Core.Classes.Highlight;
 using LogExpert.Core.Entities;
+using LogExpert.Core.Helpers;
 
 using Newtonsoft.Json;
 
@@ -101,6 +104,23 @@ public class HideLineRuleTests
         Assert.That(HighlightEvaluator.IsHidden(entries, Line("TRACE enter")), Is.True);
         Assert.That(HighlightEvaluator.IsHidden(entries, Line("trace enter")), Is.False);
         Assert.That(HighlightEvaluator.IsHidden(entries, Line("x TRACE")), Is.False);
+    }
+
+    [Test]
+    public void UseCompiledRegex_CompilesTheRegex_AndKeepsTheTimeout ()
+    {
+        var regex = new HighlightEntry { SearchText = "^TRACE", IsRegex = true, UseCompiledRegex = true }.Regex;
+
+        Assert.That(regex.Options, Is.EqualTo(RegexOptions.IgnoreCase | RegexOptions.Compiled));
+        Assert.That(regex.MatchTimeout, Is.EqualTo(RegexHelper.DefaultTimeout));
+    }
+
+    [Test]
+    public void Clone_DoesNotCopyUseCompiledRegex ()
+    {
+        var clone = (HighlightEntry)new HighlightEntry { SearchText = "x", UseCompiledRegex = true }.Clone();
+
+        Assert.That(clone.UseCompiledRegex, Is.False);
     }
 
     [Test]

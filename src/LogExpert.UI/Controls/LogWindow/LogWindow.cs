@@ -142,6 +142,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private bool _isLoadComplete;
     private readonly HiddenLinesBar _hiddenLinesBar = new();
     private LineVisibilityTracker _lineVisibility;
+    private bool _isVisibilityScanIndicated;
     private VisibleRows _visibleRows;
     private readonly MarkerBarController _markerController;
     private PendingNavigation? _pendingNavigation;
@@ -2627,6 +2628,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             line => _logFileReader?.GetLogLineMemory(line),
             (first, last) => (_logFileReader as IBufferPinning)?.PinRange(first, last));
         _lineVisibility.Changed += OnLineVisibilityChanged;
+        _lineVisibility.ScanProgress += OnLineVisibilityScanProgress;
         _visibleRows = new VisibleRows(dataGridView, _lineVisibility, this);
         _hiddenLinesBar.ShowHiddenLinesChanged += (_, _) => ShowHiddenLines = _hiddenLinesBar.ShowHiddenLines;
 
@@ -2644,6 +2646,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         _isLoadComplete = false;
         _lineVisibility.Load(0, []);
+        // The caller owns the status line and the progress bar from here.
+        _isVisibilityScanIndicated = false;
         _visibleRows.Reset();
         UpdateHiddenLinesBar();
     }
@@ -2682,6 +2686,64 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         if (!_isLoading && _logFileReader != null)
         {
             _lineVisibility.Rebuild(CurrentHighlightEntries());
+            UpdateVisibilityScanIndicator(0, _logFileReader.LineCount);
+        }
+    }
+
+    private void OnLineVisibilityScanProgress (object? sender, LineVisibilityProgressEventArgs e)
+    {
+        if (_isClosing || IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = BeginInvoke(() => UpdateVisibilityScanIndicator(e.Evaluated, e.Total));
+        }
+        catch (InvalidOperationException)
+        {
+            // No handle yet: the next report or the end of the scan updates the indicator.
+        }
+    }
+
+    // Shows a running visibility scan in the status line and the progress bar and clears them once it has ended
+    // (UI thread). A search, filter or bookmark scan owns both while it runs.
+    private void UpdateVisibilityScanIndicator (int evaluated, int total)
+    {
+        if (_isLoading || _isClosing || _isDeadFile || IsDisposed)
+        {
+            return;
+        }
+
+        var wasIndicated = _isVisibilityScanIndicated;
+        _isVisibilityScanIndicated = _lineVisibility.IsScanning;
+        if (_isSearching || _highlightBookmarkScanCts != null)
+        {
+            return;
+        }
+
+        if (_isVisibilityScanIndicated)
+        {
+            _progressEventArgs.MinValue = 0;
+            _progressEventArgs.MaxValue = total;
+            _progressEventArgs.Value = evaluated;
+            _progressEventArgs.Visible = true;
+            SendProgressBarUpdate();
+            if (string.IsNullOrEmpty(_statusEventArgs.StatusText))
+            {
+                StatusLineText(Resources.LogWindow_UI_StatusLineText_ApplyingHideRules);
+            }
+        }
+        else if (wasIndicated)
+        {
+            _progressEventArgs.Value = _progressEventArgs.MaxValue;
+            _progressEventArgs.Visible = false;
+            SendProgressBarUpdate();
+            if (_statusEventArgs.StatusText == Resources.LogWindow_UI_StatusLineText_ApplyingHideRules)
+            {
+                StatusLineText(string.Empty);
+            }
         }
     }
 
@@ -2697,6 +2759,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             // Marshals through a parent's handle when this (background) tab has none yet.
             _ = BeginInvoke(() =>
             {
+                UpdateVisibilityScanIndicator(0, _lineVisibility.Map.LineCount);
                 if (e.Error != null)
                 {
                     _logger.Warn(e.Error, "Hide rules failed");
@@ -3403,6 +3466,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         _progressEventArgs.Visible = false;
         _progressEventArgs.Value = _progressEventArgs.MaxValue;
         SendProgressBarUpdate();
+        UpdateVisibilityScanIndicator(0, _logFileReader.LineCount);
         //if (this.logFileReader.LineCount > 0)
         //{
         //  this.dataGridView.FirstDisplayedScrollingRowIndex = this.logFileReader.LineCount - 1;
@@ -6142,7 +6206,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
             try
             {
-                _logFileReader = new(fileName, EncodingOptions, IsMultiFile, Preferences.BufferCount, Preferences.LinesPerBuffer, _multiFileOptions, Preferences.ReaderType, _pluginRegistry, ConfigManager.Settings.Preferences.MaxLineLength);
+                _logFileReader = new(fileName, EncodingOptions, IsMultiFile, Preferences.BufferCount, Preferences.LinesPerBuffer, _multiFileOptions, _pluginRegistry, ConfigManager.Settings.Preferences.MaxLineLength);
             }
             catch (LogFileException lfe)
             {
@@ -6217,7 +6281,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         _columnCache = new ColumnCache();
         _filterColumnCache = new ColumnCache();
 
-        _logFileReader = new(fileNames, EncodingOptions, Preferences.BufferCount, Preferences.LinesPerBuffer, _multiFileOptions, Preferences.ReaderType, _pluginRegistry, ConfigManager.Settings.Preferences.MaxLineLength, useExplicitFileList: true);
+        _logFileReader = new(fileNames, EncodingOptions, Preferences.BufferCount, Preferences.LinesPerBuffer, _multiFileOptions, _pluginRegistry, ConfigManager.Settings.Preferences.MaxLineLength, useExplicitFileList: true);
 
         RegisterLogFileReaderEvents();
         _logFileReader.StartMonitoring();
@@ -6357,6 +6421,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         CancelHighlightBookmarkScan();
         _lineVisibility.Changed -= OnLineVisibilityChanged;
+        _lineVisibility.ScanProgress -= OnLineVisibilityScanProgress;
         _lineVisibility.Dispose();
         StopTimespreadThread();
         StopTimestampSyncThread();

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using ColumnizerLib;
 
 using LogExpert.Core.Classes.Highlight;
@@ -108,6 +110,77 @@ public class LineVisibilityTrackerTests
         _tracker.Rebuild([]);
 
         Assert.That(_tracker.IsLoadPending, Is.False);
+    }
+
+    [Test]
+    public void Scan_ReportsProgress_UpToTheLineCount ()
+    {
+        _lines = [.. Enumerable.Range(0, 600).Select(i => i % 2 == 1 ? "DEBUG" : "INFO")];
+        List<(int Evaluated, int Total)> progress = [];
+        _tracker.ScanProgress += (_, e) =>
+        {
+            lock (progress)
+            {
+                progress.Add((e.Evaluated, e.Total));
+            }
+        };
+
+        _tracker.Load(_lines.Count, HideDebug);
+        Idle();
+
+        Assert.That(progress, Is.Not.Empty);
+        Assert.That(progress, Is.Ordered);
+        Assert.That(progress[^1], Is.EqualTo((600, 600)));
+        Assert.That(_tracker.Map.HiddenCount, Is.EqualTo(300));
+    }
+
+    [Test]
+    public void SupersededScan_ReportsNoFurtherProgress ()
+    {
+        // One line: the scan is already past its cancellation check when it is superseded.
+        _lines = ["DEBUG a"];
+        var reported = 0;
+        _tracker.ScanProgress += (_, _) => Interlocked.Increment(ref reported);
+        _gate.Reset();
+        _tracker.Load(_lines.Count, HideDebug);
+
+        _tracker.Rebuild([]);
+        _gate.Set();
+        Idle();
+
+        Assert.That(reported, Is.Zero);
+    }
+
+    [Test]
+    public void TailExtend_ReportsNoProgress ()
+    {
+        _tracker.Load(_lines.Count, HideDebug);
+        Idle();
+        var reported = 0;
+        _tracker.ScanProgress += (_, _) => Interlocked.Increment(ref reported);
+
+        lock (_lines)
+        {
+            _lines.Add("DEBUG f");
+        }
+
+        _tracker.Extend(_lines.Count);
+
+        Assert.That(reported, Is.Zero);
+        Assert.That(_tracker.Map.HiddenCount, Is.EqualTo(3));
+    }
+
+    [TestCase(false, 2)]
+    [TestCase(true, 0)]
+    public void Load_RegexHideRule_MatchesLikeTheHighlightEntry (bool caseSensitive, int hidden)
+    {
+        HighlightEntry rule = new() { SearchText = "^debug\\b", IsRegex = true, IsCaseSensitive = caseSensitive, IsHideLine = true };
+
+        _tracker.Load(_lines.Count, [rule]);
+        Idle();
+
+        Assert.That(_tracker.Map.HiddenCount, Is.EqualTo(hidden));
+        Assert.That(rule.Regex.Options.HasFlag(RegexOptions.Compiled), Is.False, "only the scan's own copy is compiled");
     }
 
     [Test]

@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 
 using LogExpert.Core.Entities;
 
@@ -45,7 +45,8 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
 
         _stream = new BufferedStream(stream);
 
-        MaximumLineLength = maximumLineLength;
+        // A negative cap counts as 0, so every reader can slice with it unchecked.
+        MaximumLineLength = Math.Max(maximumLineLength, 0);
 
         (_preambleLength, Encoding? detectedEncoding) = DetectPreambleLength(_stream);
 
@@ -90,11 +91,7 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
 
     public sealed override bool IsBufferComplete => true;
 
-    protected static int MaximumLineLength
-    {
-        get => field;
-        private set => field = value;
-    }
+    protected int MaximumLineLength { get; }
 
     #endregion
 
@@ -148,10 +145,14 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
         _reader.DiscardBufferedData();
     }
 
-    protected StreamReader GetStreamReader ()
+    /// <summary>
+    /// The raw byte stream, positioned where <see cref="Position"/> points (past the preamble), for
+    /// readers that decode bytes themselves; <see cref="ReadChar"/> reads through the base StreamReader.
+    /// </summary>
+    protected Stream GetByteStream ()
     {
         ObjectDisposedException.ThrowIf(IsDisposed, GetType());
-        return _reader;
+        return _stream;
     }
 
     protected void MovePosition (int offset)

@@ -771,6 +771,15 @@ Damit die anderen Fenster beim Auswählen einer Zeile (Mausklick oder Pfeiltaste
   <data name="SettingsDialog_UI_RadioButton_radioButtonSessionApplicationStartupDir" xml:space="preserve">
 		<value>Applikationsstartupverzeichnis</value>
 	</data>
+  <data name="SettingsDialog_UI_DataGridView_columnHeaderColumnizerMaskType" xml:space="preserve">
+    <value>Typ</value>
+  </data>
+  <data name="SettingsDialog_UI_DataGridView_columnTooltipColumnizerMaskType" xml:space="preserve">
+    <value>Glob verwendet die Platzhalter * und ?. Regex verwendet die .NET-Syntax für reguläre Ausdrücke.</value>
+  </data>
+  <data name="SettingsDialog_UI_DataGridView_columnTooltipColumnizerMaskStale" xml:space="preserve">
+    <value>Columnizer '{0}' ist nicht installiert – dieser Eintrag wird übersprungen.</value>
+  </data>
   <data name="SettingsDialog_UI_DataGridViewTextBoxColumn_FileMask" xml:space="preserve">
 		<value>Dateinamenmaske (Regex)</value>
 	</data>
@@ -890,9 +899,6 @@ Damit die anderen Fenster beim Auswählen einer Zeile (Mausklick oder Pfeiltaste
 	</data>
   <data name="SettingsDialog_UI_FolderBrowser_folderBrowserSessionSaveDir" xml:space="preserve">
 		<value>Wähle ein Verzeichnis für die LogExpert Sessiondateien</value>
-	</data>
-  <data name="SettingsDialog_UI_CheckBox_ToolTip_toolTipReaderTyp" xml:space="preserve">
-		<value>Dateiauslese algorithmus</value>
 	</data>
   <data name="SettingsDialog_UI_CheckBox_ToolTip_toolTipPortableMode" xml:space="preserve">
 		<value>Bei Aktivierung des Modus, wird die gespeicherte Datei aus dem Verzeichnis der Executable geladen</value>
@@ -2380,6 +2386,9 @@ LogExpert neu starten, um die Änderungen zu übernehmen?</value>
   </data>
   <data name="LogWindow_UI_StatusLineError_HideRulesFailed" xml:space="preserve">
     <value>Ausblendregeln konnten nicht angewendet werden, alle Zeilen werden angezeigt: {0}</value>
+  </data>
+  <data name="LogWindow_UI_StatusLineText_ApplyingHideRules" xml:space="preserve">
+    <value>Ausblendregeln werden angewendet...</value>
   </data>
   <data name="ParamRequesterDialog_UI_Label_ValueForParameterNamed" xml:space="preserve">
     <value>&amp;Wert für "{0}":</value>

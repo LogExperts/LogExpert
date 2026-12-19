@@ -286,7 +286,6 @@ internal partial class SettingsDialog : Form
         FillMultifileSettings();
         FillEncodingList();
         FillLanguageList();
-        FillReaderTypeList();
         FillControlCharsTab();
         FillMarkerBarTab();
 
@@ -312,19 +311,6 @@ internal partial class SettingsDialog : Form
         checkBoxColumnFinder.Checked = Preferences.ShowColumnFinder;
 
         checkBoxShowErrorMessageOnlyOneInstance.Checked = Preferences.ShowErrorMessageAllowOnlyOneInstances;
-    }
-
-    private void FillReaderTypeList ()
-    {
-        foreach (var readerType in Enum.GetValues<ReaderType>())
-        {
-            if (!comboBoxReaderType.Items.Contains(readerType))
-            {
-                _ = comboBoxReaderType.Items.Add(readerType);
-            }
-        }
-
-        comboBoxReaderType.SelectedItem = Preferences.ReaderType;
     }
 
     private void FillColorModeList ()
@@ -492,20 +478,12 @@ internal partial class SettingsDialog : Form
             _ = row.Cells.Add(cell);
             row.Cells[0].Value = maskEntry.Mask;
 
-            //var currentGroup = _logTabWin.FindHighlightGroup(maskEntry.HighlightGroupName);
             var highlightGroupList = _logTabWin.HighlightGroupList;
-            var currentGroup = highlightGroupList.Count > 0 ? highlightGroupList[0] : new HighlightGroup();
+            var currentGroup = highlightGroupList.Find(group => group.GroupName == maskEntry.HighlightGroupName)
+                ?? (highlightGroupList.Count > 0 ? highlightGroupList[0] : new HighlightGroup());
 
             row.Cells[1].Value = currentGroup.GroupName;
             _ = dataGridViewHighlightMask.Rows.Add(row);
-        }
-
-        var count = dataGridViewHighlightMask.RowCount;
-
-        if (count > 0 && !dataGridViewHighlightMask.Rows[count - 1].IsNewRow)
-        {
-            var comboCell = (DataGridViewComboBoxCell)dataGridViewHighlightMask.Rows[count - 1].Cells[1];
-            comboCell.Value = comboCell.Items[0];
         }
     }
 
@@ -827,7 +805,6 @@ internal partial class SettingsDialog : Form
         Preferences.DefaultEncoding = comboBoxEncoding.SelectedItem is Encoding selectedEncoding ? selectedEncoding.HeaderName : FallbackEncoding.HeaderName;
         Preferences.DefaultLanguage = comboBoxLanguage.SelectedItem != null ? (comboBoxLanguage.SelectedItem as string) : CultureInfo.GetCultureInfo("en-US").Name;
         Preferences.ShowColumnFinder = checkBoxColumnFinder.Checked;
-        Preferences.ReaderType = comboBoxReaderType.SelectedItem != null ? (ReaderType)comboBoxReaderType.SelectedItem : ReaderType.SystemDirect;
 
         Preferences.MaximumFilterEntries = (int)upDownMaximumFilterEntries.Value;
         Preferences.MaximumFilterEntriesDisplayed = (int)upDownMaximumFilterEntriesDisplayed.Value;
@@ -1400,7 +1377,6 @@ internal partial class SettingsDialog : Form
             { comboBoxEncoding, Resources.SettingsDialog_UI_ComboBox_ToolTip_toolTipEncoding },
             { checkBoxPortableMode, Resources.SettingsDialog_UI_CheckBox_ToolTip_toolTipPortableMode },
             { radioButtonSessionApplicationStartupDir, Resources.SettingsDialog_UI_RadioButton_ToolTip_toolTipSessionApplicationStartupDir },
-            { comboBoxReaderType, Resources.SettingsDialog_UI_CheckBox_ToolTip_toolTipReaderTyp },
             { upDownMultifileDays, Resources.SettingsDialog_UI_NumericUpDown_ToolTip_upDownMultifileDays },
             { upDownMultifileMaxFileAgeDays, Resources.SettingsDialog_UI_NumericUpDown_ToolTip_upDownMultifileMaxFileAgeDays }
         };

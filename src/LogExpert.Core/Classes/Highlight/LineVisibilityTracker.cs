@@ -9,6 +9,7 @@ namespace LogExpert.Core.Classes.Highlight;
 public sealed class LineVisibilityTracker : IDisposable
 {
     private const int READ_BATCH_SIZE = 256;
+    private const int PROGRESS_INTERVAL_MS = 100;
 
     private readonly Func<int, ITextValueMemory?> _getLine;
     private readonly Func<int, int, IDisposable?> _pinRange;
@@ -39,6 +40,12 @@ public sealed class LineVisibilityTracker : IDisposable
     /// was made visible (<see cref="LineVisibilityChangedEventArgs.Error"/> set).
     /// </summary>
     public event EventHandler<LineVisibilityChangedEventArgs>? Changed;
+
+    /// <summary>
+    /// Raised on a worker thread, at most every <see cref="PROGRESS_INTERVAL_MS"/> ms and once at the end, while a
+    /// background scan evaluates lines. The tail path does not report.
+    /// </summary>
+    public event EventHandler<LineVisibilityProgressEventArgs>? ScanProgress;
 
     public LineVisibilityMap Map => _map;
 
@@ -252,9 +259,20 @@ public sealed class LineVisibilityTracker : IDisposable
     {
         LineVisibilityMap map;
         Exception? error = null;
+        var lastReport = Environment.TickCount64;
+        void Report (int evaluated, int total)
+        {
+            var now = Environment.TickCount64;
+            if ((evaluated == total || now - lastReport >= PROGRESS_INTERVAL_MS) && !token.IsCancellationRequested)
+            {
+                lastReport = now;
+                ScanProgress?.Invoke(this, new LineVisibilityProgressEventArgs(evaluated, total));
+            }
+        }
+
         try
         {
-            map = Evaluate(LineVisibilityMap.Empty, rules, lineCount, token);
+            map = Evaluate(LineVisibilityMap.Empty, rules, lineCount, token, Report);
 
             // Catch up with lines the tail appended while the scan ran, outside the lock, until none are left.
             while (true)
@@ -277,7 +295,7 @@ public sealed class LineVisibilityTracker : IDisposable
                     }
                 }
 
-                map = Evaluate(map, rules, known, token);
+                map = Evaluate(map, rules, known, token, Report);
             }
         }
         catch (OperationCanceledException)
@@ -308,7 +326,7 @@ public sealed class LineVisibilityTracker : IDisposable
     {
         try
         {
-            return (Evaluate(from, rules, lineCount, CancellationToken.None), null);
+            return (Evaluate(from, rules, lineCount, CancellationToken.None, null), null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -317,7 +335,7 @@ public sealed class LineVisibilityTracker : IDisposable
         }
     }
 
-    private LineVisibilityMap Evaluate (LineVisibilityMap from, HighlightEntry[] rules, int lineCount, CancellationToken token)
+    private LineVisibilityMap Evaluate (LineVisibilityMap from, HighlightEntry[] rules, int lineCount, CancellationToken token, Action<int, int>? report)
     {
         if (lineCount <= from.LineCount)
         {
@@ -339,6 +357,8 @@ public sealed class LineVisibilityTracker : IDisposable
                         hidden.Add(i);
                     }
                 }
+
+                report?.Invoke(batchEnd, lineCount);
             }
         }
 
@@ -355,7 +375,14 @@ public sealed class LineVisibilityTracker : IDisposable
     private static HighlightEntry[] Snapshot (IEnumerable<HighlightEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        return [.. entries.Where(HighlightEvaluator.IsHideRule).Select(e => (HighlightEntry)e.Clone())];
+        return [.. entries.Where(HighlightEvaluator.IsHideRule).Select(CloneForScan)];
+    }
+
+    private static HighlightEntry CloneForScan (HighlightEntry entry)
+    {
+        var clone = (HighlightEntry)entry.Clone();
+        clone.UseCompiledRegex = true;
+        return clone;
     }
 
     // Matching depends only on these fields (see HighlightEvaluator.IsMatch and HighlightEntry.Regex).
@@ -374,4 +401,12 @@ public sealed class LineVisibilityChangedEventArgs (LineVisibilityMap map, Excep
 
     /// <summary>Set when evaluation failed; the map then shows every line.</summary>
     public Exception? Error { get; } = error;
+}
+
+public sealed class LineVisibilityProgressEventArgs (int evaluated, int total) : EventArgs
+{
+    /// <summary>Lines the scan has evaluated so far.</summary>
+    public int Evaluated { get; } = evaluated;
+
+    public int Total { get; } = total;
 }

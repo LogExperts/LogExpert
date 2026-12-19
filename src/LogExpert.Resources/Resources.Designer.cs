@@ -3775,6 +3775,15 @@ namespace LogExpert {
         }
         
         /// <summary>
+        ///   查找类似 Applying hide rules... 的本地化字符串。
+        /// </summary>
+        public static string LogWindow_UI_StatusLineText_ApplyingHideRules {
+            get {
+                return ResourceManager.GetString("LogWindow_UI_StatusLineText_ApplyingHideRules", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Invalid regular expression 的本地化字符串。
         /// </summary>
         public static string LogWindow_UI_StatusLineError_InvalidRegularExpression {
@@ -5957,15 +5966,6 @@ namespace LogExpert {
         public static string SettingsDialog_UI_CheckBox_ToolTip_toolTipPortableMode {
             get {
                 return ResourceManager.GetString("SettingsDialog_UI_CheckBox_ToolTip_toolTipPortableMode", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 File Reader  algorithm 的本地化字符串。
-        /// </summary>
-        public static string SettingsDialog_UI_CheckBox_ToolTip_toolTipReaderTyp {
-            get {
-                return ResourceManager.GetString("SettingsDialog_UI_CheckBox_ToolTip_toolTipReaderTyp", resourceCulture);
             }
         }
         
