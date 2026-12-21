@@ -1,13 +1,56 @@
+using System.Runtime.Versioning;
+
 namespace LogExpert.UI.Controls.LogWindow;
 
-/// <summary>
-/// Pure layout math for the filter row's split container.
-/// Keeps the text filter (Panel1) from being grown so large that the Panel2 controls
-/// ("Search", the filter checkboxes and the "Show advanced..." button) are pushed
-/// outside the visible area of the application.
-/// </summary>
-internal static class FilterSplitterLayout
+// Shared sizing, positioning and splitter metrics for both filter panels.
+// Preserves the text filter's minimum width in narrow windows; right-panel controls may be clipped until more space is available.
+internal static class FilterPanelMetrics
 {
+    public static int ContentBottom (IEnumerable<Control> controls)
+    {
+        return controls.Where(control => control.Visible).Select(control => control.Bottom).DefaultIfEmpty(0).Max();
+    }
+
+    public static int FitInputWidth (int desiredWidth, int availableWidth, int minimumWidth)
+    {
+        return Math.Max(minimumWidth, Math.Min(desiredWidth, availableWidth));
+    }
+
+    public static (int Panel1, int Panel2) FitPanelMinimums (int desiredPanel1Minimum, int desiredPanel2Minimum, int containerWidth, int splitterWidth)
+    {
+        var available = Math.Max(0, containerWidth - splitterWidth);
+        var panel1 = Math.Min(desiredPanel1Minimum, available);
+        var panel2 = Math.Min(desiredPanel2Minimum, available - panel1);
+        return (panel1, panel2);
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static void ApplyPanelMinimums (SplitContainer container, int desiredPanel1Minimum, int desiredPanel2Minimum)
+    {
+        var minimums = FitPanelMinimums(desiredPanel1Minimum, desiredPanel2Minimum, container.ClientSize.Width, container.SplitterWidth);
+        // Clear old constraints before applying the new, jointly fitted pair.
+        container.Panel1MinSize = 0;
+        container.Panel2MinSize = 0;
+        container.Panel2MinSize = minimums.Panel2;
+        container.Panel1MinSize = minimums.Panel1;
+    }
+
+    public static (int[] Widths, int TotalWidth) MeasureGroups ((int LabelWidth, int ControlWidth)[] groups, int gap)
+    {
+        var widths = groups.Select(group => Math.Max(group.LabelWidth, group.ControlWidth)).ToArray();
+        return (widths, widths.Sum() + (widths.Length + 1) * gap);
+    }
+
+    public static int CenterVertically (int rowTop, int rowHeight, int controlHeight)
+    {
+        return rowTop + (rowHeight - controlHeight) / 2;
+    }
+
+    public static Rectangle MoveTopPreservingBottom (Rectangle bounds, int top)
+    {
+        return new Rectangle(bounds.Left, top, bounds.Width, Math.Max(0, bounds.Bottom - top));
+    }
+
     /// <summary>
     /// Clamps a desired splitter distance so that neither panel shrinks below its minimum size.
     /// </summary>

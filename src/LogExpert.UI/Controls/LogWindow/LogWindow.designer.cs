@@ -437,6 +437,7 @@ namespace LogExpert.UI.Controls.LogWindow
             // advancedFilterSplitContainer
             // 
             advancedFilterSplitContainer.Dock = DockStyle.Fill;
+            advancedFilterSplitContainer.FixedPanel = FixedPanel.Panel1;
             advancedFilterSplitContainer.Location = new Point(0, 0);
             advancedFilterSplitContainer.Margin = new Padding(0);
             advancedFilterSplitContainer.Name = "advancedFilterSplitContainer";
@@ -572,7 +573,7 @@ namespace LogExpert.UI.Controls.LogWindow
             // 
             // pnlProFilterLabel
             // 
-            pnlProFilterLabel.BackgroundImageLayout = ImageLayout.Center;
+            pnlProFilterLabel.BackgroundImageLayout = ImageLayout.None;
             pnlProFilterLabel.Location = new Point(5, 7);
             pnlProFilterLabel.Name = "pnlProFilterLabel";
             pnlProFilterLabel.Size = new Size(60, 44);
