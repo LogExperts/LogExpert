@@ -3,7 +3,7 @@ using System.Runtime.Versioning;
 namespace LogExpert.UI.Controls.LogWindow;
 
 // Shared sizing, positioning and splitter metrics for both filter panels.
-// Keeps the text filter (Panel1) from growing so large that the Panel2 controls are pushed out of view.
+// Preserves the text filter's minimum width in narrow windows; right-panel controls may be clipped until more space is available.
 internal static class FilterPanelMetrics
 {
     public static int ContentBottom (IEnumerable<Control> controls)

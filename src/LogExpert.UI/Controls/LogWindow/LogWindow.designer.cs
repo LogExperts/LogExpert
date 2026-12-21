@@ -437,6 +437,7 @@ namespace LogExpert.UI.Controls.LogWindow
             // advancedFilterSplitContainer
             // 
             advancedFilterSplitContainer.Dock = DockStyle.Fill;
+            advancedFilterSplitContainer.FixedPanel = FixedPanel.Panel1;
             advancedFilterSplitContainer.Location = new Point(0, 0);
             advancedFilterSplitContainer.Margin = new Padding(0);
             advancedFilterSplitContainer.Name = "advancedFilterSplitContainer";

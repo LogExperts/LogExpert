@@ -1837,7 +1837,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     private void OnLogWindowSizeChanged (object sender, EventArgs e)
     {
-        _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false, resizeAdvancedPanel: true);
+        _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false);
         //AdjustMinimumGridWith();
         AdjustHighlightSplitterWidth();
     }
@@ -7776,11 +7776,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     public void ToggleFilterPanel ()
     {
         splitContainerLogWindow.Panel2Collapsed = !splitContainerLogWindow.Panel2Collapsed;
-        if (!splitContainerLogWindow.Panel2Collapsed && _showAdvanced)
-        {
-            _filterPanelLayout.SetAdvancedFilterSplitterDistance();
-        }
-
         _ = !splitContainerLogWindow.Panel2Collapsed
             ? filterComboBox.Focus()
             : dataGridView.Focus();

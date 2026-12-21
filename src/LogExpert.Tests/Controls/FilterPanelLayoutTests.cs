@@ -152,6 +152,28 @@ public class FilterPanelLayoutTests
 
     [Test]
     [Apartment(System.Threading.ApartmentState.STA)]
+    public void FixedAdvancedPanel_PreservesDraggedSplitterDistanceWhenContainerResizes ()
+    {
+        using var owner = new Panel { ClientSize = new Size(500, 400) };
+        using var splitter = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            FixedPanel = FixedPanel.Panel1,
+            SplitterDistance = 120
+        };
+        owner.Controls.Add(splitter);
+        owner.CreateControl();
+        var before = splitter.SplitterDistance;
+
+        owner.ClientSize = new Size(500, 700);
+        owner.PerformLayout();
+
+        Assert.That(splitter.SplitterDistance, Is.EqualTo(before));
+    }
+
+    [Test]
+    [Apartment(System.Threading.ApartmentState.STA)]
     public void RelayoutAfterWindowNarrowsThenWidens_PreservesAdvancedPanelRightAnchor ()
     {
         using var owner = new Panel { ClientSize = new Size(1000, 800) };
