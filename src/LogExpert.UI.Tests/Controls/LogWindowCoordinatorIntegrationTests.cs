@@ -166,6 +166,40 @@ public class LogWindowCoordinatorIntegrationTests : IDisposable
     }
 
     [Test]
+    public void AdvancedSplitter_PreservesDraggedDistanceWhenWindowAndLogSplitterResize ()
+    {
+        _ = _logWindow.Handle;
+        var logSplitter = _logWindow.Controls.Find("splitContainerLogWindow", true)
+            .OfType<SplitContainer>().Single();
+        if (logSplitter.Panel2Collapsed)
+        {
+            _logWindow.ToggleFilterPanel();
+        }
+
+        var advancedButton = _logWindow.Controls.Find("btnAdvanced", true).OfType<Button>().Single();
+        advancedButton.PerformClick();
+        var advancedSplitter = _logWindow.Controls.Find("advancedFilterSplitContainer", true)
+            .OfType<SplitContainer>().Single();
+
+        Assert.That(advancedSplitter.FixedPanel, Is.EqualTo(FixedPanel.Panel1));
+
+        var maxAdvancedDistance = advancedSplitter.ClientSize.Height - advancedSplitter.SplitterWidth - advancedSplitter.Panel2MinSize;
+        var draggedDistance = Math.Clamp(advancedSplitter.SplitterDistance + 24,
+            advancedSplitter.Panel1MinSize, maxAdvancedDistance);
+        advancedSplitter.SplitterDistance = draggedDistance;
+
+        _logWindow.Size = new Size(_logWindow.Width, _logWindow.Height + 120);
+        Assert.That(advancedSplitter.SplitterDistance, Is.EqualTo(draggedDistance), "Resizing the window must preserve the dragged Advanced splitter.");
+
+        var maxLogSplitterDistance = logSplitter.ClientSize.Height - logSplitter.SplitterWidth - logSplitter.Panel2MinSize;
+        var movedLogSplitterDistance = Math.Clamp(logSplitter.SplitterDistance + 24,
+            logSplitter.Panel1MinSize, maxLogSplitterDistance);
+        logSplitter.SplitterDistance = movedLogSplitterDistance;
+
+        Assert.That(advancedSplitter.SplitterDistance, Is.EqualTo(draggedDistance), "Moving the log/filter splitter must preserve the dragged Advanced splitter.");
+    }
+
+    [Test]
     public void Dispose_UnsubscribesFromHighlightSettingsChanged ()
     {
         // Act

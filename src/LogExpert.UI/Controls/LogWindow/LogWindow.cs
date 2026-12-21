@@ -2478,7 +2478,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private void OnSplitContainerSplitterMoved (object sender, SplitterEventArgs e)
     {
         _filterPanelLayout?.RelayoutFilterPanels(resizeFilterBox: false);
-        _filterPanelLayout?.SetAdvancedFilterSplitterDistance();
     }
 
     [SupportedOSPlatform("windows")]
