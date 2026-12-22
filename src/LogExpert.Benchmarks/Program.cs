@@ -17,6 +17,7 @@ public static class Program
             _ = BenchmarkRunner.Run<ReadThroughputBenchmarks>();
             _ = BenchmarkRunner.Run<BufferIndexContentionBenchmarks>();
             _ = BenchmarkRunner.Run<CsvColumnizerBenchmarks>();
+            _ = BenchmarkRunner.Run<LargeFileBenchmarks>();
         }
         else
         {
@@ -30,6 +31,7 @@ public static class Program
         Console.WriteLine("BufferIndexBenchmarks: Benchmarks for buffer index");
         Console.WriteLine("BufferIndexContentionBenchmarks: Benchmarks for buffer index contention");
         Console.WriteLine("CsvColumnizerBenchmarks: Benchmarks for CSV columnizer (SplitLine, PreProcess, Selected)");
+        Console.WriteLine("LargeFileBenchmarks: Load, highlight scans, search and filter of a 2.5 GB log (see docs/performance/large-file-load.md)");
         Console.WriteLine("Dry run:");
         Console.WriteLine("dotnet run -c Release -- --filter \"*<benchmarkname>*\" --job Dry --noOverwrite");
         Console.WriteLine("Short run:");

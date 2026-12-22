@@ -68,7 +68,16 @@ public static class HighlightEvaluator
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(line);
 
-        return entries.Any(e => IsHideRule(e) && IsMatch(e, line));
+        // A loop: this runs for every line of a file, and a lambda would allocate each time.
+        foreach (var entry in entries)
+        {
+            if (IsHideRule(entry) && IsMatch(entry, line))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns whether the entry hides the lines it matches; temporary search-hit entries never do.</summary>

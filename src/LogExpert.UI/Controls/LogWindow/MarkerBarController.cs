@@ -345,13 +345,13 @@ internal sealed class MarkerBarController : IDisposable
 
         var reader = _host.Reader;
         MarkerCriteria? highlightCriteria = null;
-        Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>? columns = null;
+        Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>>? createColumns = null;
         if ((sources & MarkerScanSource.Highlights) != 0 && _visibility.Bar && _visibility.Highlights && reader != null)
         {
             highlightCriteria = _host.GetHighlightCriteria();
             if (!highlightCriteria.IsEmpty)
             {
-                columns = CaptureColumns(reader);
+                createColumns = CaptureColumns(reader);
             }
         }
 
@@ -367,7 +367,7 @@ internal sealed class MarkerBarController : IDisposable
 
             if ((sources & MarkerScanSource.Highlights) != 0)
             {
-                _highlightMarkers.Reset(reader, highlightCriteria, columns);
+                _highlightMarkers.Reset(reader, highlightCriteria, createColumns);
                 _highlightContentRevision = -1;
                 _reportedHighlightError = null;
             }
@@ -381,17 +381,21 @@ internal sealed class MarkerBarController : IDisposable
         }
     }
 
-    private Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>> CaptureColumns (ILogfileReader reader)
+    private Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>> CaptureColumns (ILogfileReader reader)
     {
         var template = _host.Columnizer;
-        var snapshot = (template as IColumnizerSnapshotMemory)?.CreateSnapshot();
+        // Every thread copies the snapshot; a plugin that returns one that can't be copied is cloned like one without snapshots.
+        var snapshot = (template as IColumnizerSnapshotMemory)?.CreateSnapshot() as IColumnizerSnapshotMemory;
         var directory = _host.ConfigDir;
         var offset = template.IsTimeshiftImplemented() ? template.GetTimeOffset() : 0;
-        var callback = new ColumnizerCallback(new MarkerLineSource(reader, _host.FileName));
-        var parser = new Lazy<ILogLineMemoryColumnizer>(() =>
+        var fileName = _host.FileName;
+        var creationLock = new Lock();
+
+        ILogLineMemoryColumnizer CreateParser (ColumnizerCallback callback)
         {
-            // Initialization may read file headers. Run it on the discovery worker, never the UI thread.
-            var workerColumnizer = snapshot ?? ColumnizerPicker.CloneMemoryColumnizer(template, directory)
+            // Initialization may read file headers. Run it on the discovery workers, never the UI thread.
+            using var _ = creationLock.EnterScope();
+            var workerColumnizer = snapshot?.CreateSnapshot() ?? ColumnizerPicker.CloneMemoryColumnizer(template, directory)
                 ?? throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture,
                     Resources.Columnizer_SnapshotUnavailable, template.GetName()));
             if (snapshot == null)
@@ -405,13 +409,24 @@ internal sealed class MarkerBarController : IDisposable
             }
 
             return workerColumnizer;
-        });
-        return (lineNumber, line) =>
+        }
+
+        // A columnizer is not thread-safe, so each scanning thread has its own and keeps it for later appends.
+        var splitters = new ThreadLocal<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>>(() =>
         {
-            callback.LineNum = lineNumber;
-            return parser.Value.SplitLine(callback, line).ColumnValues
-                .Select(column => (ITextValueMemory)new LogLine(column.Text.ToString(), lineNumber)).ToArray();
-        };
+            var callback = new ColumnizerCallback(new MarkerLineSource(reader, fileName));
+            var parser = new Lazy<ILogLineMemoryColumnizer>(() => CreateParser(callback));
+            return (lineNumber, line) =>
+            {
+                callback.LineNum = lineNumber;
+                return parser.Value.SplitLine(callback, line).ColumnValues;
+            };
+        });
+        return ValueOfThread(splitters);
+
+        // Static: captured above, the ThreadLocal would be reachable from its own values. Every thread that ever scanned would keep it,
+        // and with it the reader of a closed file. Without a reference it cleans up after itself.
+        static Func<T> ValueOfThread<T> (ThreadLocal<T> values) => () => values.Value!;
     }
 
     private async void OnTimerTick (object? sender, EventArgs eventArgs)

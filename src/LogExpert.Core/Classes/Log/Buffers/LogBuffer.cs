@@ -19,6 +19,7 @@ public class LogBuffer
 
     private LogLine[] _lineArray;
     private int _lineArrayLength; // capacity of the rented array
+    private int _reloadedLines;
     private List<char[]> _charBlocks;
 
     private int _pinCount;
@@ -35,11 +36,25 @@ public class LogBuffer
     {
         FileInfo = fileInfo;
         MAX_LINES = maxLines;
-        _lineArray = ArrayPool<LogLine>.Shared.Rent(maxLines);
-        _lineArrayLength = _lineArray.Length;
+        RentLineArray();
 #if DEBUG
         _filePositions = new(MAX_LINES);
 #endif
+    }
+
+    // An evicted buffer: only its metadata is known, the lines are read from the file when they are first used.
+    private LogBuffer (ILogFileInfo fileInfo, int maxLines, int startLine, int lineCount, long startPos, long size)
+    {
+        FileInfo = fileInfo;
+        MAX_LINES = maxLines;
+#if DEBUG
+        _filePositions = [];
+#endif
+        StartLine = startLine;
+        LineCount = lineCount;
+        StartPos = startPos;
+        Size = size;
+        IsDisposed = true;
     }
 
     #endregion
@@ -90,6 +105,11 @@ public class LogBuffer
     #endregion
 
     #region Public methods
+
+    internal static LogBuffer CreateEvicted (ILogFileInfo fileInfo, int maxLines, int startLine, int lineCount, long startPos, long size)
+    {
+        return new LogBuffer(fileInfo, maxLines, startLine, lineCount, startPos, size);
+    }
 
     /// <summary>
     /// Increments the pin count. While pinned, the buffer will not be evicted by the LRU garbage collector. Each call
@@ -145,32 +165,33 @@ public class LogBuffer
         IsDisposed = false;
     }
 
-    /// <summary>
-    /// Removes all log lines from the current collection, resetting its state for reuse.
-    /// </summary>
-    /// <remarks>
-    /// After calling this method, the collection will be empty and ready to accept new log lines. Any resources
-    /// associated with the previous log lines are released. This method is typically used to clear the log data before
-    /// loading new content or starting a new logging session.
-    /// </remarks>
-    public void ClearLines ()
+    // Reloading an evicted buffer: LineCount keeps its value meanwhile, because lookups read it without the content lock.
+    internal void BeginReload ()
     {
         if (_lineArray == null)
         {
-            _lineArray = ArrayPool<LogLine>.Shared.Rent(MAX_LINES);
-            _lineArrayLength = _lineArray.Length;
-        }
-        else
-        {
-            Array.Clear(_lineArray, 0, LineCount);
+            RentLineArray();
         }
 
         ReturnCharBlocks();
-
-        LineCount = 0;
+        _reloadedLines = 0;
 #if DEBUG
         _filePositions.Clear();
 #endif
+    }
+
+    internal void AddReloadedLine (LogLine line, long filePos)
+    {
+        _lineArray[_reloadedLines++] = line;
+#if DEBUG
+        _filePositions.Add(filePos);
+#endif
+    }
+
+    internal void EndReload ()
+    {
+        LineCount = _reloadedLines;
+        IsDisposed = _reloadedLines == 0;
     }
 
     /// <summary>
@@ -190,8 +211,7 @@ public class LogBuffer
         PrevBuffersDroppedLinesSum = 0;
         IsDisposed = false;
         _pinCount = 0;
-        _lineArray = ArrayPool<LogLine>.Shared.Rent(maxLines);
-        _lineArrayLength = _lineArray.Length;
+        RentLineArray();
 #if DEBUG
         _filePositions.Clear();
         DisposeCount = 0;
@@ -255,7 +275,8 @@ public class LogBuffer
     /// </returns>
     public LogLine? GetLineMemoryOfBlock (int num)
     {
-        return num < LineCount && num >= 0
+        // Evicted, and the reload failed: the line count is still known, the lines are not.
+        return !IsDisposed && num < LineCount && num >= 0
         ? _lineArray[num]
         : null;
     }
@@ -310,6 +331,13 @@ public class LogBuffer
 #endif
 
     #region Private Methods
+
+    // One more than the maximum: LogfileReader starts a new buffer only after a line beyond it.
+    private void RentLineArray ()
+    {
+        _lineArray = ArrayPool<LogLine>.Shared.Rent(MAX_LINES + 1);
+        _lineArrayLength = _lineArray.Length;
+    }
 
     /// <summary>
     /// Releases references to the character block buffers used by this instance, allowing them to be garbage collected

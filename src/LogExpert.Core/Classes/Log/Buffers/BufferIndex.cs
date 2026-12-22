@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 
+using ColumnizerLib;
+
 using NLog;
 
 namespace LogExpert.Core.Classes.Log.Buffers;
@@ -259,6 +261,13 @@ public sealed class BufferIndex : IDisposable
         _isLineCountDirty = true;
     }
 
+    // The buffer holds no content, so the LRU cache has nothing to evict until its first lookup. Caller must hold a write lock.
+    internal void AddEvicted (LogBuffer buffer)
+    {
+        _bufferList[buffer.StartLine] = buffer;
+        _isLineCountDirty = true;
+    }
+
     /// <summary>
     /// Removes a buffer by its start line key and LRU entry. Caller must hold a write lock.
     /// </summary>
@@ -330,17 +339,17 @@ public sealed class BufferIndex : IDisposable
             }
 #endif
             // Snapshot values and sort by timestamp (ascending = least recently used first)
-            var entries = _lruCacheDict.ToArray();
-            Array.Sort(entries, static (a, b) => a.Value.LastUseTimeStamp.CompareTo(b.Value.LastUseTimeStamp));
+            var entries = _lruCacheDict.Select(static entry => (entry.Key, entry.Value.LastUseTimeStamp)).ToArray();
+            Array.Sort(entries, static (a, b) => a.LastUseTimeStamp.CompareTo(b.LastUseTimeStamp));
 
             for (var i = 0; i < diff && i < entries.Length; ++i)
             {
                 var kvp = entries[i];
                 if (_lruCacheDict.TryRemove(kvp.Key, out var removed))
                 {
-                    // Skip pinned buffers — the UI is actively displaying their content.
+                    // Skip pinned buffers — the UI is actively displaying their content — and buffers used since the snapshot.
                     // Re-add to LRU so they'll be reconsidered in a future eviction pass.
-                    if (removed.LogBuffer.IsPinned)
+                    if (removed.LogBuffer.IsPinned || removed.LastUseTimeStamp != kvp.LastUseTimeStamp)
                     {
                         _lruCacheDict.TryAdd(kvp.Key, removed);
                         continue;
@@ -462,6 +471,22 @@ public sealed class BufferIndex : IDisposable
     /// </summary>
     public LogBuffer GetLastBuffer () => _bufferList.GetValueAtIndex(_bufferList.Count - 1);
 
+    // The buffers that cover the lines from startLine up to, not including, endLine. Caller must hold at least a read lock.
+    internal List<BufferPart> GetBufferParts (int startLine, int endLine)
+    {
+        List<BufferPart> parts = [];
+        for (var i = TryFindBufferWithIndex(startLine).Index; i >= 0 && i < _bufferList.Count && _bufferList.Values[i].StartLine < endLine; i++)
+        {
+            var buffer = _bufferList.Values[i];
+            if (buffer.LineCount > 0)
+            {
+                parts.Add(new BufferPart(buffer.FileInfo, buffer.StartLine, buffer.LineCount, buffer.StartPos, buffer.Size, buffer.IsDisposed));
+            }
+        }
+
+        return parts;
+    }
+
     /// <summary>
     /// Returns an enumerable collection of all log buffers managed by the current instance.
     /// </summary>
@@ -549,6 +574,12 @@ public sealed class BufferIndex : IDisposable
     #region Internal Helpers
 
     public void ResetThreadLocalCache () => _lastBufferIndex.Value = -1;
+
+    // For a buffer loaded ahead of its first use: it is the first to be evicted, so it can't displace one that is being read.
+    internal void TrackUnused (LogBuffer logBuffer)
+    {
+        _ = _lruCacheDict.TryAdd(logBuffer.StartLine, new LogBufferCacheEntry(isUnused: true) { LogBuffer = logBuffer });
+    }
 
     private void UpdateLru (LogBuffer logBuffer)
     {
@@ -645,6 +676,9 @@ public readonly ref struct WriteLockUpgradeScope
 }
 
 #endregion
+
+// A buffer as it was when a scan started, readable without the index lock.
+internal readonly record struct BufferPart (ILogFileInfo FileInfo, int StartLine, int LineCount, long StartPos, long Size, bool IsEvicted);
 
 public readonly struct LogBufferEntry (LogBuffer? buffer, int index, bool found)
 {

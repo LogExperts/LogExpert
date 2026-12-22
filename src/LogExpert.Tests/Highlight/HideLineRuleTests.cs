@@ -124,6 +124,17 @@ public class HideLineRuleTests
     }
 
     [Test]
+    public void CloneForThread_KeepsUseCompiledRegex_AndHasItsOwnRegex ()
+    {
+        var entry = new HighlightEntry { SearchText = "^TRACE", IsRegex = true, UseCompiledRegex = true };
+
+        var clone = entry.CloneForThread();
+
+        Assert.That(clone.Regex.Options, Is.EqualTo(entry.Regex.Options));
+        Assert.That(clone.Regex, Is.Not.SameAs(entry.Regex));
+    }
+
+    [Test]
     public void IsHidden_SearchHitEntries_NeverHide ()
     {
         HighlightEntry[] entries = [new HighlightEntry { SearchText = "x", IsHideLine = true, IsSearchHit = true }];

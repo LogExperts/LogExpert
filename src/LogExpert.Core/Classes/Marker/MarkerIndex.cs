@@ -14,7 +14,7 @@ public sealed class MarkerIndex : IDisposable
     private readonly Lock _gate = new();
     private ILogfileReader? _reader;
     private MarkerCriteria? _criteria;
-    private Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>? _getColumns;
+    private Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>>? _createColumns;
     private MarkerSnapshot _snapshot = new([], 0);
     private CancellationTokenSource? _scanCts;
     private Task? _work;
@@ -43,8 +43,9 @@ public sealed class MarkerIndex : IDisposable
         }
     }
 
+    /// <param name="createColumns">Returns the line splitter of the calling thread.</param>
     public void Reset (ILogfileReader? reader, MarkerCriteria? criteria,
-        Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>? getColumns = null)
+        Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>>? createColumns = null)
     {
         lock (_gate)
         {
@@ -59,7 +60,7 @@ public sealed class MarkerIndex : IDisposable
             _work = null;
             _reader = reader;
             _criteria = criteria;
-            _getColumns = getColumns;
+            _createColumns = createColumns;
             _snapshot = new MarkerSnapshot([], 0);
         }
     }
@@ -97,12 +98,12 @@ public sealed class MarkerIndex : IDisposable
 
             var reader = _reader;
             var criteria = _criteria;
-            var columns = _getColumns;
+            var createColumns = _createColumns;
             var previous = _snapshot;
             var generation = _generation;
             var cts = new CancellationTokenSource();
             _scanCts = cts;
-            _work = Task.Run(() => Scan(reader, criteria, columns, previous, lineCount, generation, cts));
+            _work = Task.Run(() => Scan(reader, criteria, createColumns, previous, lineCount, generation, cts));
             return _work;
         }
     }
@@ -118,13 +119,13 @@ public sealed class MarkerIndex : IDisposable
             _work = null;
             _reader = null;
             _criteria = null;
-            _getColumns = null;
+            _createColumns = null;
             _snapshot = new MarkerSnapshot([], 0);
         }
     }
 
     private void Scan (ILogfileReader reader, MarkerCriteria criteria,
-        Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>? columns,
+        Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>>? createColumns,
         MarkerSnapshot previous, int lineCount, int generation, CancellationTokenSource cancellationSource)
     {
         using var scanCancellation = cancellationSource;
@@ -148,6 +149,30 @@ public sealed class MarkerIndex : IDisposable
                 }
             }
 
+            void AddMatch (MarkerLine match)
+            {
+                pending.Add(match);
+                if (pending.Count >= MATCH_CHUNK_SIZE)
+                {
+                    chunks.Add(pending.ToArray());
+                    pending.Clear();
+                }
+            }
+
+            var parallelScan = (reader as IParallelLineScanner)?.ScanLines(start, lineCount, () => CreateEvaluator(criteria.CloneForThread(), createColumns, scanCancellation.Token), null, scanCancellation.Token);
+            if (parallelScan != null)
+            {
+                foreach (var match in parallelScan.Results)
+                {
+                    AddMatch(match);
+                }
+
+                scanned = parallelScan.EndLine;
+                error = parallelScan.Error;
+                return;
+            }
+
+            var evaluate = CreateEvaluator(criteria, createColumns, scanCancellation.Token);
             for (var batchStart = start; batchStart < lineCount;)
             {
                 scanCancellation.Token.ThrowIfCancellationRequested();
@@ -157,17 +182,9 @@ public sealed class MarkerIndex : IDisposable
                 for (var lineNumber = batchStart; lineNumber < batchEnd; lineNumber++)
                 {
                     scanCancellation.Token.ThrowIfCancellationRequested();
-                    var line = reader.GetLogLineMemory(lineNumber)
-                        ?? throw new IOException(string.Format(CultureInfo.CurrentCulture, Resources.MarkerBar_LineUnavailable, lineNumber + 1));
-                    var match = criteria.Match(lineNumber, line, columns, scanCancellation.Token);
-                    if (match.HasValue)
+                    if (evaluate(lineNumber, reader.GetLogLineMemory(lineNumber), out var match))
                     {
-                        pending.Add(match.Value);
-                        if (pending.Count >= MATCH_CHUNK_SIZE)
-                        {
-                            chunks.Add(pending.ToArray());
-                            pending.Clear();
-                        }
+                        AddMatch(match);
                     }
 
                     scanned = lineNumber + 1;
@@ -202,5 +219,19 @@ public sealed class MarkerIndex : IDisposable
                 }
             }
         }
+    }
+
+    private static LineEvaluator<MarkerLine> CreateEvaluator (MarkerCriteria criteria,
+        Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>>? createColumns, CancellationToken cancellationToken)
+    {
+        var columns = createColumns?.Invoke();
+        return (int lineNumber, ILogLineMemory? line, out MarkerLine result) =>
+        {
+            var match = criteria.Match(lineNumber,
+                line ?? throw new IOException(string.Format(CultureInfo.CurrentCulture, Resources.MarkerBar_LineUnavailable, lineNumber + 1)),
+                columns, cancellationToken);
+            result = match.GetValueOrDefault();
+            return match.HasValue;
+        };
     }
 }
