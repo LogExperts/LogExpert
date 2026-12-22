@@ -163,6 +163,9 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         // cannot offer different encodings.
         EncodingMenuBuilder.Fill(encodingToolStripMenuItem, OnEncodingToolStripMenuItemClick);
 
+        // Replaced when the list opens. The keyboard can't open an empty list.
+        _ = toolStripDropDownButtonColumnizer.DropDownItems.Add(string.Empty);
+
         var index = buttonToolStrip.Items.IndexOfKey("toolStripButtonTail");
 
         if (index != -1)
@@ -521,6 +524,7 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         toolStripButtonBubbles.Text = Resources.LogTabWindow_UI_ToolStripButton_toolStripButtonBubbles;
         toolStripButtonTail.Text = Resources.LogTabWindow_UI_ToolStripButton_toolStripButtonTail;
         checkBoxFollowTail.Text = Resources.LogTabWindow_UI_CheckBox_checkBoxFollowTail;
+        toolStripDropDownButtonColumnizer.Text = Resources.LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer;
         pluginTrustManagementToolStripMenuItem.Text = Resources.LogTabWindow_UI_ToolStripMenuItem_Text_PluginTrustManagement;
     }
 
@@ -628,6 +632,7 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         toolStripButtonBookmark.ToolTipText = Resources.LogTabWindow_UI_ToolStripButton_ToolTip_toolStripButtonBookmark;
         toolStripButtonFilter.ToolTipText = Resources.LogTabWindow_UI_ToolStripButton_ToolTip_toolStripButtonFilter;
         highlightGroupsToolStripComboBox.ToolTipText = Resources.LogTabWindow_UI_ToolStripComboBox_ToolTip_highlightGroupsToolStripComboBox;
+        toolStripDropDownButtonColumnizer.ToolTipText = Resources.LogTabWindow_UI_ToolStripDropDownButton_ToolTip_toolStripDropDownButtonColumnizer;
         tabRenameToolStripMenuItem.ToolTipText = Resources.LogTabWindow_UI_ToolStripMenuItem_ToolTip_tabRenameToolStripMenuItem;
         closeAllTabsToolStripMenuItem.ToolTipText = Resources.LogTabWindow_UI_ToolStripMenuItem_ToolTip_closeAllTabsToolStripMenuItem;
         closeOtherTabsToolStripMenuItem.ToolTipText = Resources.LogTabWindow_UI_ToolStripMenuItem_ToolTip_closeOtherTabsToolStripMenuItem;
@@ -1134,6 +1139,28 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         }
     }
 
+    private void ChangeColumnizer (LogWindow.LogWindow logWindow, ILogLineMemoryColumnizer columnizer)
+    {
+        if (logWindow.CurrentColumnizer.GetType() != columnizer.GetType())
+        {
+            _ = logWindow.Invoke(logWindow.ForceColumnizer, columnizer);
+            SetColumnizerHistoryEntry(logWindow.FileName, logWindow.CurrentColumnizer);
+        }
+    }
+
+    private void UpdateColumnizerButton ()
+    {
+        toolStripDropDownButtonColumnizer.Enabled = CurrentLogWindow is { IsLoading: false } && mainMenuStrip.Enabled;
+        toolStripDropDownButtonColumnizer.Text = CurrentLogWindow != null
+            ? GetColumnizerMenuText(CurrentLogWindow.CurrentColumnizer)
+            : Resources.LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer;
+    }
+
+    private static string GetColumnizerMenuText (ILogLineMemoryColumnizer columnizer)
+    {
+        return columnizer.GetName().Replace("&", "&&", StringComparison.Ordinal);
+    }
+
     [SupportedOSPlatform("windows")]
     private void ToggleMultiFile ()
     {
@@ -1206,6 +1233,8 @@ internal partial class LogTabWindow : Form, ILogTabWindow
             goToLineToolStripMenuItem.Enabled = false;
             dragControlDateTime.Visible = false;
         }
+
+        UpdateColumnizerButton();
     }
 
     /// <summary>
@@ -1252,6 +1281,7 @@ internal partial class LogTabWindow : Form, ILogTabWindow
     {
         _skipEvents = true;
         _menuToolbarController.UpdateGuiState(e, ConfigManager.Settings.Preferences.TimestampControl);
+        UpdateColumnizerButton();
         _skipEvents = false;
     }
 
@@ -1939,7 +1969,7 @@ internal partial class LogTabWindow : Form, ILogTabWindow
                     {
                         //logWindow.SetColumnizer(form.SelectedColumnizer);
                         _ = logWindow.Invoke(logWindow.ForceColumnizer, form.SelectedColumnizer);
-                        SetColumnizerHistoryEntry(logWindow.FileName, form.SelectedColumnizer);
+                        SetColumnizerHistoryEntry(logWindow.FileName, logWindow.CurrentColumnizer);
                     }
                     else
                     {
@@ -1952,11 +1982,7 @@ internal partial class LogTabWindow : Form, ILogTabWindow
             }
             else
             {
-                if (CurrentLogWindow.CurrentColumnizer.GetType() != form.SelectedColumnizer.GetType())
-                {
-                    _ = CurrentLogWindow.Invoke(CurrentLogWindow.ForceColumnizer, form.SelectedColumnizer);
-                    SetColumnizerHistoryEntry(CurrentLogWindow.FileName, form.SelectedColumnizer);
-                }
+                ChangeColumnizer(CurrentLogWindow, form.SelectedColumnizer);
 
                 if (form.IsConfigPressed)
                 {
@@ -1969,6 +1995,36 @@ internal partial class LogTabWindow : Form, ILogTabWindow
                     }
                 }
             }
+        }
+    }
+
+    private void OnColumnizerDropDownOpening (object sender, EventArgs e)
+    {
+        // Screen readers can open the list of a disabled button.
+        if (!toolStripDropDownButtonColumnizer.Enabled)
+        {
+            return;
+        }
+
+        var rows = toolStripDropDownButtonColumnizer.DropDownItems;
+        rows.Clear();
+
+        foreach (var columnizer in PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers)
+        {
+            _ = rows.Add(new ToolStripMenuItem(GetColumnizerMenuText(columnizer), null, OnColumnizerRowClick)
+            {
+                Tag = columnizer,
+                Checked = columnizer.GetType() == CurrentLogWindow.CurrentColumnizer.GetType()
+            });
+        }
+    }
+
+    private void OnColumnizerRowClick (object sender, EventArgs e)
+    {
+        // The button can be locked while its list is open, for example by a reload.
+        if (toolStripDropDownButtonColumnizer.Enabled && sender is ToolStripItem { Tag: ILogLineMemoryColumnizer columnizer })
+        {
+            ChangeColumnizer(CurrentLogWindow, columnizer);
         }
     }
 

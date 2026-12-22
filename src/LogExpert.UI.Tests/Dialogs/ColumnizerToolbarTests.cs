@@ -1,0 +1,398 @@
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Runtime.Versioning;
+
+using ColumnizerLib;
+
+using LogExpert.Core.Classes.Columnizer;
+using LogExpert.Core.Config;
+using LogExpert.Core.Entities;
+using LogExpert.Core.Interfaces;
+using LogExpert.UI.Controls.LogTabWindow;
+using LogExpert.UI.Controls.LogWindow;
+
+using Moq;
+
+using NUnit.Framework;
+
+using WeifenLuo.WinFormsUI.Docking;
+
+namespace LogExpert.UI.Tests.Dialogs;
+
+[TestFixture]
+[Apartment(ApartmentState.STA)]
+[NonParallelizable]
+[SupportedOSPlatform("windows")]
+public sealed class ColumnizerToolbarTests : IDisposable
+{
+    private static readonly string _defaultName = new DefaultLogfileColumnizer().GetName();
+    private static readonly string _timestampName = new TimestampColumnizer().GetName();
+
+    private string _directory = null!;
+    private string _firstFile = null!;
+    private string _secondFile = null!;
+    private Settings _settings = null!;
+    private Mock<IConfigManager> _config = null!;
+    private readonly List<ILogLineMemoryColumnizer> _registered = [];
+    private LogTabWindow? _window;
+    private Exception? _uiException;
+    private WinFormsSynchronizationScope? _synchronization;
+
+    [SetUp]
+    public void SetUp ()
+    {
+        _synchronization = new WinFormsSynchronizationScope();
+        _uiException = null;
+        _directory = Path.Join(Path.GetTempPath(), "LogExpertColumnizerToolbarTests", Guid.NewGuid().ToString("N"));
+        _ = Directory.CreateDirectory(_directory);
+        _firstFile = CreateFile("first.log");
+        _secondFile = CreateFile("second.log");
+        _settings = new Settings();
+        _settings.Preferences.MultiFileOptions = new MultiFileOptions();
+        _settings.Preferences.AskForClose = false;
+        _settings.Preferences.AutoPick = false;
+        _settings.Preferences.OpenLastFiles = false;
+        _settings.Preferences.SaveSessions = false;
+        _config = new Mock<IConfigManager>();
+        _ = _config.Setup(config => config.Settings).Returns(_settings);
+        _ = _config.Setup(config => config.ActiveConfigDir).Returns(_directory);
+        _ = _config.Setup(config => config.ActiveSessionDir).Returns(_directory);
+        _ = PluginRegistry.PluginRegistry.Create(_directory, 50);
+        Register(new ReloadingColumnizer());
+        Register(new AutoColumnizer());
+        Application.ThreadException += OnUiException;
+    }
+
+    [TearDown]
+    public void TearDown ()
+    {
+        try
+        {
+            if (_window != null)
+            {
+                _window.LogExpertProxy = null;
+                _window.Close();
+                _window.Dispose();
+                _window = null;
+            }
+        }
+        finally
+        {
+            Application.ThreadException -= OnUiException;
+            _registered.ForEach(columnizer => PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Remove(columnizer));
+            _registered.Clear();
+            _synchronization?.Dispose();
+        }
+
+        Directory.Delete(_directory, true);
+    }
+
+    [Test]
+    public void WithoutAFile_ButtonIsDisabled ()
+    {
+        Open();
+
+        Assert.That(Button.Enabled, Is.False);
+        Assert.That(Button.Text, Is.EqualTo(Resources.LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer));
+    }
+
+    // Screen readers can trigger the default action of a disabled button.
+    [Test]
+    public void WithoutAFile_DefaultActionDoesNothing ()
+    {
+        Open();
+
+        Assert.That(Button.AccessibilityObject.DoDefaultAction, Throws.Nothing);
+    }
+
+    [Test]
+    public void OpenedList_OffersTheRegisteredColumnizers_AndChecksTheCurrentOne ()
+    {
+        Open(_firstFile);
+
+        var rows = OpenList();
+
+        Assert.That(Button.Enabled, Is.True);
+        Assert.That(Button.Text, Is.EqualTo(_defaultName));
+        Assert.That(rows.Select(row => row.Text), Is.EqualTo(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Select(columnizer => columnizer.GetName())));
+        Assert.That(rows.Where(row => row.Checked).Select(row => row.Text), Is.EqualTo(new[] { _defaultName }));
+    }
+
+    [Test]
+    public void List_CanBeOpenedByKeyboard_WithoutHavingBeenOpenedBefore ()
+    {
+        Open(_firstFile);
+
+        // WinForms handles it like the Down and Enter keys.
+        Button.AccessibilityObject.DoDefaultAction();
+
+        Assert.That(Button.DropDownItems, Has.Count.EqualTo(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Count));
+    }
+
+    [Test]
+    public void ClickedCurrentColumnizer_ChangesNothing ()
+    {
+        Open(_firstFile);
+        var columnizer = _window!.CurrentLogWindow.CurrentColumnizer;
+
+        OpenList().Single(row => row.Checked).PerformClick();
+
+        Assert.That(_window.CurrentLogWindow.CurrentColumnizer, Is.SameAs(columnizer));
+        Assert.That(_settings.ColumnizerHistoryList, Is.Empty);
+    }
+
+    [Test]
+    public void ClickedColumnizer_IsUsedAndRememberedForTheActiveFileOnly ()
+    {
+        Open(_firstFile, _secondFile);
+        var active = _window!.CurrentLogWindow;
+
+        Pick(_timestampName);
+
+        Assert.That(active.CurrentColumnizer, Is.TypeOf<TimestampColumnizer>());
+        Assert.That(Windows().Where(log => log != active).Select(log => log.CurrentColumnizer), Is.All.TypeOf<DefaultLogfileColumnizer>());
+        Assert.That(_settings.ColumnizerHistoryList.Select(entry => (entry.FileName, entry.ColumnizerName)), Is.EqualTo(new[] { (active.FileName, _timestampName) }));
+        Assert.That(OpenList().Where(row => row.Checked).Select(row => row.Text), Is.EqualTo(new[] { _timestampName }));
+    }
+
+    // The reload used to choose the columnizer again, from the history or from the masks.
+    [TestCase(false, ColumnizerSelectionPriority.HistoryThenMask)]
+    [TestCase(true, ColumnizerSelectionPriority.MaskOverridesPersistence)]
+    public void ClickedColumnizerThatReloadsTheFile_IsKept (bool saveSessions, ColumnizerSelectionPriority priority)
+    {
+        _settings.Preferences.SaveSessions = saveSessions;
+        _settings.Preferences.SaveLocation = SessionSaveLocation.SameDir;
+        _settings.Preferences.ColumnizerSelectionPriority = priority;
+        _settings.Preferences.ColumnizerMaskList = [new ColumnizerMaskEntry { Mask = "first.log", ColumnizerName = _defaultName }];
+        Open(_firstFile);
+        var log = _window!.CurrentLogWindow;
+
+        OpenList().Single(row => row.Text == ReloadingColumnizer.NAME).PerformClick();
+        PumpUntil(() => log.GatherSessionSnapshot().LineCount == 100 && Button.Enabled);
+
+        Assert.That(log.CurrentColumnizer, Is.TypeOf<ReloadingColumnizer>());
+        Assert.That(Button.Text, Is.EqualTo(ReloadingColumnizer.NAME));
+    }
+
+    [Test]
+    public void ClickedAutoColumnizer_IsReplacedByTheOneItFinds_ForTheReloadToo ()
+    {
+        var fileName = CreateFile(ReloadingColumnizer.BEST_FOR);
+        _settings.ColumnizerHistoryList.Add(new ColumnizerHistoryEntry(fileName, _defaultName));
+        Open(fileName);
+        var log = _window!.CurrentLogWindow;
+
+        OpenList().Single(row => row.Text == AutoColumnizer.NAME).PerformClick();
+        PumpUntil(() => log.GatherSessionSnapshot().LineCount == 100 && Button.Enabled);
+
+        Assert.That(log.CurrentColumnizer, Is.TypeOf<ReloadingColumnizer>());
+        Assert.That(_settings.ColumnizerHistoryList.Select(entry => entry.ColumnizerName), Is.EqualTo(new[] { ReloadingColumnizer.NAME }));
+    }
+
+    // The CSV columnizer reads the column names while the file loads, a new instance wouldn't know them.
+    [Test]
+    public void ClickedAutoColumnizer_KeepsTheInstanceInUse_WhenItFindsTheSame ()
+    {
+        Open(CreateFile(ReloadingColumnizer.BEST_FOR));
+        var log = _window!.CurrentLogWindow;
+        var inUse = log.CurrentColumnizer;
+        Assert.That(inUse, Is.TypeOf<ReloadingColumnizer>());
+
+        OpenList().Single(row => row.Text == AutoColumnizer.NAME).PerformClick();
+
+        Assert.That(log.CurrentColumnizer, Is.SameAs(inUse));
+    }
+
+    // The Square Bracket Columnizer detects its columns while the best columnizer is searched.
+    [Test]
+    public void ClickedAutoColumnizer_KeepsTheDetectedColumns ([Values] bool isSameColumnizerInUse)
+    {
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 100).Select(line => $"2022-03-21 11:34:34.505[one][two][three][four][five][six]Message {line}"));
+        Open(_firstFile);
+        if (isSameColumnizerInUse)
+        {
+            Pick(new SquareBracketColumnizer().GetName());
+        }
+
+        OpenList().Single(row => row.Text == AutoColumnizer.NAME).PerformClick();
+
+        var columnizer = _window!.CurrentLogWindow.CurrentColumnizer;
+        Assert.That(columnizer, Is.TypeOf<SquareBracketColumnizer>());
+        Assert.That(columnizer.GetColumnNames(), Has.Length.EqualTo(9).And.Contains("Date").And.Contains("Time"));
+        Assert.That(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers, Has.None.SameAs(columnizer));
+    }
+
+    [Test]
+    public void ClickInAnOpenList_DoesNothing_OnceTheButtonIsLocked ()
+    {
+        Open(_firstFile);
+        var row = OpenList().Single(row => row.Text == _timestampName);
+
+        Button.Enabled = false;
+        row.PerformClick();
+
+        Assert.That(_window!.CurrentLogWindow.CurrentColumnizer, Is.TypeOf<DefaultLogfileColumnizer>());
+    }
+
+    [Test]
+    public void Button_FollowsTheActiveFile ()
+    {
+        Open(_firstFile, _secondFile);
+        var changed = _window!.CurrentLogWindow;
+        var other = Windows().Single(log => log != changed);
+        Pick(_timestampName);
+
+        other.Activate();
+        PumpUntil(() => Button.Text == _defaultName);
+
+        changed.Activate();
+        PumpUntil(() => Button.Text == _timestampName);
+
+        changed.Close();
+        other.Close();
+        PumpUntil(() => !Button.Enabled);
+        Assert.That(Button.Text, Is.EqualTo(Resources.LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer));
+    }
+
+    [Test]
+    public void RunningSearch_LocksTheButtonLikeTheMenu ()
+    {
+        Open(_firstFile);
+        List<bool> states = [];
+        Button.EnabledChanged += (_, _) => states.Add(Button.Enabled);
+        _window!.SearchParams.SearchText = "INFO";
+
+        _window.CurrentLogWindow.StartSearch();
+
+        PumpUntil(() => states.Count == 2);
+        Assert.That(states, Is.EqualTo(new[] { false, true }));
+    }
+
+    // A reload during the load would overwrite the saved bookmarks and filters before they are restored.
+    [Test]
+    public void LoadingFile_LocksTheButton ()
+    {
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 300_000).Select(line => $"INFO line {line}"));
+        Open(_firstFile);
+        PumpUntil(() => Button.Enabled);
+        List<bool> states = [];
+        Button.EnabledChanged += (_, _) => states.Add(Button.Enabled);
+
+        _window!.CurrentLogWindow.Reload();
+
+        PumpUntil(() => states.Count == 2);
+        Assert.That(states, Is.EqualTo(new[] { false, true }));
+    }
+
+    [Test]
+    public void AmpersandInAName_IsShownAsIs ()
+    {
+        Open(_firstFile);
+        Register(Mock.Of<ILogLineMemoryColumnizer>(columnizer => columnizer.GetName() == "R&D"));
+
+        Assert.That(OpenList()[^1].Text, Is.EqualTo("R&&D"));
+    }
+
+    public void Dispose ()
+    {
+        _window?.Dispose();
+        _synchronization?.Dispose();
+    }
+
+    private ToolStripDropDownButton Button => (ToolStripDropDownButton)((ToolStrip)_window!.Controls.Find("buttonToolStrip", true).Single()).Items["toolStripDropDownButtonColumnizer"]!;
+
+    // The plugin loader finds the test columnizers by itself, but in Debug builds only.
+    private void Register (ILogLineMemoryColumnizer columnizer)
+    {
+        var registered = PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers;
+        if (!registered.Any(other => other.GetType() == columnizer.GetType()))
+        {
+            registered.Add(columnizer);
+            _registered.Add(columnizer);
+        }
+    }
+
+    private string CreateFile (string name)
+    {
+        var fileName = Path.Join(_directory, name);
+        File.WriteAllLines(fileName, Enumerable.Range(0, 100).Select(line => $"2026-01-01 10:00:00.{line:D3} INFO line {line}"));
+        return fileName;
+    }
+
+    private void Open (params string[] fileNames)
+    {
+        _window = new LogTabWindow(fileNames, 1, false, _config.Object) { ShowInTaskbar = false, Opacity = 0 };
+        ((DockPanel)_window.Controls.Find("dockPanel", true).Single()).ShowDocumentIcon = false;
+        _window.Show();
+        PumpUntil(() => Windows().Length == fileNames.Length);
+        foreach (var log in Windows())
+        {
+            var loaded = Task.Run(log.WaitForLoadingFinished);
+            PumpUntil(() => loaded.IsCompleted);
+            loaded.GetAwaiter().GetResult();
+        }
+
+        PumpUntil(() => fileNames.Length == 0 || Button.Enabled);
+    }
+
+    private LogWindow[] Windows () => [.. ((DockPanel)_window!.Controls.Find("dockPanel", true).Single()).Contents.OfType<LogWindow>()];
+
+    private ToolStripMenuItem[] OpenList ()
+    {
+        Button.ShowDropDown();
+        Button.HideDropDown();
+        return [.. Button.DropDownItems.OfType<ToolStripMenuItem>()];
+    }
+
+    private void Pick (string name)
+    {
+        OpenList().Single(row => row.Text == name).PerformClick();
+        PumpUntil(() => Button.Text == name);
+    }
+
+    private void OnUiException (object sender, ThreadExceptionEventArgs eventArgs)
+    {
+        _uiException = eventArgs.Exception;
+    }
+
+    private void PumpUntil (Func<bool> condition)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            Application.DoEvents();
+            if (_uiException != null)
+            {
+                ExceptionDispatchInfo.Throw(_uiException);
+            }
+
+            Thread.Sleep(1);
+        }
+
+        Assert.That(condition(), Is.True, "Timed out waiting for the main window.");
+    }
+
+    private sealed class AutoColumnizer : TimestampColumnizer, ILogLineMemoryColumnizer
+    {
+        public const string NAME = "Auto Columnizer";
+
+        string ILogLineMemoryColumnizer.GetName () => NAME;
+    }
+
+    private sealed class ReloadingColumnizer : TimestampColumnizer, ILogLineMemoryColumnizer, IPreProcessColumnizerMemory, IColumnizerPriorityMemory
+    {
+        public const string NAME = "Reloading";
+        public const string BEST_FOR = "reloading.log";
+
+        string ILogLineMemoryColumnizer.GetName () => NAME;
+
+        Priority IColumnizerPriorityMemory.GetPriority (string fileName, IEnumerable<ILogLineMemory> samples)
+        {
+            return Path.GetFileName(fileName) == BEST_FOR ? Priority.PerfectlySupport : Priority.NotSupport;
+        }
+
+        public string PreProcessLine (string logLine, int lineNum, int realLineNum) => logLine;
+
+        public ReadOnlyMemory<char> PreProcessLine (ReadOnlyMemory<char> logLine, int lineNum, int realLineNum) => logLine;
+    }
+}
