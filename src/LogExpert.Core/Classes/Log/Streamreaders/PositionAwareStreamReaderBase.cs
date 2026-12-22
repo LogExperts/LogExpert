@@ -20,9 +20,10 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
     private static readonly Encoding[] _preambleEncodings =
     [
         Encoding.UTF8,
+        Encoding.UTF32, // before UTF-16 LE, whose preamble is the first half of this one
+        new UTF32Encoding(bigEndian: true, byteOrderMark: true),
         Encoding.Unicode,
-        Encoding.BigEndianUnicode,
-        Encoding.UTF32
+        Encoding.BigEndianUnicode
     ];
 
     #endregion
@@ -197,25 +198,12 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
         var readBytes = stream.Read(buffer);
         _ = stream.Seek(originalPos, SeekOrigin.Begin);
 
-        if (readBytes >= 2)
+        foreach (var encoding in _preambleEncodings)
         {
-            foreach (var encoding in _preambleEncodings)
+            var preamble = encoding.GetPreamble();
+            if (buffer[..readBytes].StartsWith(preamble))
             {
-                var preamble = encoding.GetPreamble();
-                var fail = false;
-                for (var i = 0; i < readBytes && i < preamble.Length; ++i)
-                {
-                    if (buffer[i] != preamble[i])
-                    {
-                        fail = true;
-                        break;
-                    }
-                }
-
-                if (!fail)
-                {
-                    return (preamble.Length, encoding);
-                }
+                return (preamble.Length, encoding);
             }
         }
 

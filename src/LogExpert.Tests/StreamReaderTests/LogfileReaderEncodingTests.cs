@@ -2,6 +2,7 @@ using System.Text;
 
 using LogExpert.Core.Classes.Log;
 using LogExpert.Core.Classes.Log.ProgressReporters;
+using LogExpert.Core.Classes.Log.Streamreaders;
 using LogExpert.Core.Entities;
 using LogExpert.Core.Helpers;
 
@@ -65,6 +66,39 @@ public class LogfileReaderEncodingTests
             Assert.That(reader.CurrentEncoding.WebName, Is.EqualTo(Encoding.UTF8.WebName));
             Assert.That(LineText(reader, 0), Is.EqualTo(EURO_LINE));
         });
+    }
+
+    // The UTF-32 LE preamble starts with the UTF-16 LE one.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ReadFiles_Utf32Preamble_IsNotMistakenForUtf16 (bool bigEndian)
+    {
+        var encoding = new UTF32Encoding(bigEndian, byteOrderMark: true);
+        File.WriteAllText(_tempFile, EURO_LINE + "\nsecond\n", encoding);
+
+        using var reader = CreateReader(new EncodingOptions { DefaultEncoding = Encoding.UTF8 });
+        reader.ReadFiles();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reader.CurrentEncoding.CodePage, Is.EqualTo(encoding.CodePage));
+            Assert.That(reader.LineCount, Is.EqualTo(2));
+            Assert.That(LineText(reader, 0), Is.EqualTo(EURO_LINE));
+            Assert.That(LineText(reader, 1), Is.EqualTo("second"));
+        });
+    }
+
+    [TestCase(new byte[] { 0xFF, 0xFE }, 2, 1200)]
+    [TestCase(new byte[] { 0xFF, 0xFE, 0x41, 0x00 }, 2, 1200)]
+    [TestCase(new byte[] { 0xFF, 0xFE, 0x00, 0x00 }, 4, 12000)]
+    [TestCase(new byte[] { 0xEF, 0xBB }, 0, null)]
+    public void DetectPreambleLength_NeedsTheWholePreamble (byte[] content, int expectedLength, int? expectedCodePage)
+    {
+        using var stream = new MemoryStream(content);
+
+        var (length, encoding) = PositionAwareStreamReaderBase.DetectPreambleLength(stream);
+
+        Assert.That((length, encoding?.CodePage), Is.EqualTo((expectedLength, expectedCodePage)));
     }
 
     /// <summary>
