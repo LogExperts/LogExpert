@@ -466,7 +466,7 @@ public sealed class RowWindowTests : IDisposable
         Clipboard.Clear();
         Copy();
 
-        Assert.That(Clipboard.GetText(), Does.Contain("line 100").And.Contain("line 101"));
+        Assert.That(ClipboardText.Read(), Does.Contain("line 100").And.Contain("line 101"));
         Assert.That(DisplayedLines(), Is.EqualTo(displayed), "copying must not scroll");
         ScrollFileTo(95);
         Assert.That(_grid.SelectedCells.Cast<DataGridViewCell>().Select(cell => cell.RowIndex).Order(), Is.EqualTo(new[] { 100, 101 }));
@@ -488,7 +488,7 @@ public sealed class RowWindowTests : IDisposable
         Copy();
 
         Assert.That(error, Is.EqualTo(Resources.LogWindow_UI_StatusLineError_CellSelectionTooLarge));
-        Assert.That(Clipboard.GetText(), Is.EqualTo("before"));
+        Assert.That(ClipboardText.Read(), Is.EqualTo("before"));
     }
 
     // The grid can not take back whole rows that are selected in cell mode.
@@ -849,7 +849,7 @@ public sealed class RowWindowTests : IDisposable
 
         Press(key);
 
-        Assert.That(Clipboard.GetText().Trim(), Does.EndWith(Text(100)));
+        Assert.That(ClipboardText.Read().Trim(), Does.EndWith(Text(100)));
     }
 
     // The grid resizes a column with these.

@@ -484,7 +484,7 @@ public sealed class HiddenLinesWindowTests : IDisposable
 
         _ = typeof(LogWindow).GetMethod("CopyMarkedLinesToClipboard", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(log, null);
 
-        var text = Clipboard.GetText();
+        var text = ClipboardText.Read();
         Assert.That(text, Does.Contain("INFO 0"));
         Assert.That(text, Does.Contain("INFO 2"));
         Assert.That(text, Does.Not.Contain("DEBUG 1"));
