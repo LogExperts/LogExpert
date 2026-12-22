@@ -107,7 +107,7 @@ internal sealed class LedIndicatorService : ILedIndicatorService, IDisposable
         lock (_stateLock)
         {
             DisposeBrushes();
-            //DisposeIcons();
+            DisposeIcons();
             _windowStates.Clear();
         }
 
@@ -436,8 +436,7 @@ internal sealed class LedIndicatorService : ILedIndicatorService, IDisposable
         {
             // Dispose old resources
             DisposeBrushes();
-            //DisposeIcons();
-            _iconCache = null;
+            DisposeIcons();
 
             // Create new ones
             CurrentTailColor = tailColor;

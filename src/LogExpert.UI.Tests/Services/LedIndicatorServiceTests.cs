@@ -10,6 +10,8 @@ using Moq;
 
 using NUnit.Framework;
 
+using Vanara.PInvoke;
+
 namespace LogExpert.UI.Tests.Services;
 
 [TestFixture]
@@ -62,6 +64,25 @@ public class LedIndicatorServiceTests : IDisposable
 
         // Assert - no exception thrown
         Assert.That(_service, Is.Not.Null);
+    }
+
+    // Windows allows a process 10,000 GDI handles, and one set of icons takes almost 300.
+    [Test]
+    public void Icons_AreFreed_OnColorChangeAndDispose ()
+    {
+        // Leftovers of other tests must not be freed while this one counts.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        var before = GdiHandles();
+        _service!.Initialize(Color.Blue);
+        var initialized = GdiHandles();
+        Assert.That(initialized, Is.GreaterThan(before + 200));
+
+        _service.RegenerateIcons(Color.Red);
+        Assert.That(GdiHandles(), Is.LessThan(initialized + 50));
+
+        _service.Dispose();
+        Assert.That(GdiHandles(), Is.LessThan(before + 50));
     }
 
     [Test]
@@ -457,6 +478,11 @@ public class LedIndicatorServiceTests : IDisposable
         _ = configManagerMock.Setup(cm => cm.Settings).Returns(new Settings());
 
         return new LogWindow(new Mock<ILogWindowCoordinator>().Object, "led.log", false, false, configManagerMock.Object, PluginRegistry.PluginRegistry.Instance);
+    }
+
+    private static uint GdiHandles ()
+    {
+        return User32.GetGuiResources(Kernel32.GetCurrentProcess(), User32.GR.GR_GDIOBJECTS);
     }
 
     public void Dispose ()
