@@ -50,6 +50,10 @@ internal partial class BufferedDataGridView : DataGridView
     private bool _isDrag;
     private Size _oldOverlayOffset;
 
+    private VScrollBar? _fileScrollBar;
+    private bool _isFileScrolling;
+    private bool _isChangingSelection;
+
     #endregion
 
     #region cTor
@@ -67,6 +71,15 @@ internal partial class BufferedDataGridView : DataGridView
 
     public event EventHandler<OverlayEventArgs> OverlayDoubleClicked;
 
+    // Raised before the mouse wheel scrolls.
+    internal event EventHandler? WheelScrolling;
+
+    // Raised when the user moves the scroll bar of the whole file; the new value is a row of the file.
+    internal event ScrollEventHandler? FileScroll;
+
+    // Raised when the cell changes from which Shift selects, also when it is the current one already.
+    internal event DataGridViewCellEventHandler? AnchorChanged;
+
     #endregion
 
     #region Properties
@@ -76,6 +89,14 @@ internal partial class BufferedDataGridView : DataGridView
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
     public bool PaintWithOverlays { get; set; }
+
+    // Selects from the anchor to a Shift+clicked cell (row, column); returns false when the grid can do it itself.
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Func<int, int, bool>? SelectRangeTo { get; set; }
+
+    // Runs a step during which the grid may pick a current row by itself.
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Action<Action> KeepSelection { get; set; } = change => change();
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public SelectionHighlightSettings SelectionHighlight { get; set; } = new();
@@ -89,6 +110,92 @@ internal partial class BufferedDataGridView : DataGridView
         lock (_overlayLock)
         {
             _overlayStaging.Add(overlay);
+        }
+    }
+
+    internal VScrollBar? FileScrollBar => _fileScrollBar;
+
+    // As of the current paint.
+    internal bool IsDarkMode { get; private set; }
+
+    internal bool IsFocused { get; private set; }
+
+    // Identifies the current paint, for values that are cached during one.
+    internal int PaintCount { get; private set; }
+
+    // The grid holds only some rows of a large file: covers its vertical scroll bar with one for all of them. 0 rows removes it.
+    internal void ShowFileScrollBar (int rowCount, int firstDisplayedRow)
+    {
+        if (rowCount == 0)
+        {
+            _fileScrollBar?.Hide();
+            return;
+        }
+
+        if (_fileScrollBar == null)
+        {
+            _fileScrollBar = new VScrollBar { TabStop = false };
+            _fileScrollBar.Scroll += OnFileScrollBarScroll;
+            Controls.Add(_fileScrollBar);
+            VerticalScrollBar.VisibleChanged += (_, _) => PlaceFileScrollBar();
+            VerticalScrollBar.SizeChanged += (_, _) => PlaceFileScrollBar();
+            VerticalScrollBar.LocationChanged += (_, _) => PlaceFileScrollBar();
+        }
+
+        if (!_isFileScrolling)
+        {
+            _fileScrollBar.Maximum = rowCount - 1;
+            _fileScrollBar.LargeChange = Math.Max(1, DisplayedRowCount(false));
+            _fileScrollBar.Value = Math.Clamp(firstDisplayedRow, 0, rowCount - 1);
+        }
+
+        _fileScrollBar.Show();
+        PlaceFileScrollBar();
+    }
+
+    // Makes a row current without selecting it or scrolling to it; -1 leaves the grid without a current row.
+    internal void SetCurrentRow (int row, int column)
+    {
+        if (row >= 0 && (column >= Columns.Count || !Columns[column].Visible))
+        {
+            column = Columns.GetFirstColumn(DataGridViewElementStates.Visible)?.Index ?? -1;
+        }
+
+        if (row < 0 || column < 0)
+        {
+            (row, column) = (-1, -1);
+        }
+
+        _ = SetCurrentCellAddressCore(column, row, setAnchorCellAddress: true, validateCurrentCell: false, throughMouseClick: false);
+    }
+
+    // Unlike Rows[i].Selected this creates no row objects.
+    internal void SelectRows (int first, int last)
+    {
+        for (var row = first; row <= last; row++)
+        {
+            SetSelectedRowCore(row, true);
+        }
+    }
+
+    // Raises SelectionChanged once for all steps of a change, and CurrentCellChanged if the change returns true.
+    internal void ChangeSelection (Func<bool> change)
+    {
+        bool isCurrentRowChanged;
+        _isChangingSelection = true;
+        try
+        {
+            isCurrentRowChanged = change();
+        }
+        finally
+        {
+            _isChangingSelection = false;
+        }
+
+        OnSelectionChanged(EventArgs.Empty);
+        if (isCurrentRowChanged)
+        {
+            OnCurrentCellChanged(EventArgs.Empty);
         }
     }
 
@@ -141,12 +248,63 @@ internal partial class BufferedDataGridView : DataGridView
 
     protected override void OnSelectionChanged (EventArgs e)
     {
+        if (_isChangingSelection)
+        {
+            return;
+        }
+
         base.OnSelectionChanged(e);
         if (SelectionHighlight?.Outline == true)
         {
             // A changed cell can also remove an edge on a still-selected neighbor.
             Invalidate();
         }
+    }
+
+    protected override void OnCurrentCellChanged (EventArgs e)
+    {
+        if (!_isChangingSelection)
+        {
+            base.OnCurrentCellChanged(e);
+        }
+    }
+
+    protected override bool SetCurrentCellAddressCore (int columnIndex, int rowIndex, bool setAnchorCellAddress, bool validateCurrentCell, bool throughMouseClick)
+    {
+        var isSet = base.SetCurrentCellAddressCore(columnIndex, rowIndex, setAnchorCellAddress, validateCurrentCell, throughMouseClick);
+        if (isSet && setAnchorCellAddress && rowIndex >= 0)
+        {
+            AnchorChanged?.Invoke(this, new DataGridViewCellEventArgs(columnIndex, rowIndex));
+        }
+
+        return isSet;
+    }
+
+    protected override void OnEnter (EventArgs e)
+    {
+        KeepSelection(() => base.OnEnter(e));
+    }
+
+    protected override void OnHandleCreated (EventArgs e)
+    {
+        KeepSelection(() => base.OnHandleCreated(e));
+    }
+
+    // The cells are painted afterwards, so the whole area can be filled at once.
+    protected override void PaintBackground (Graphics graphics, Rectangle clipBounds, Rectangle gridBounds)
+    {
+        var bounds = Rectangle.Intersect(clipBounds, gridBounds);
+        if (!bounds.IsEmpty)
+        {
+            using var painter = new CellPainter(graphics, bounds);
+            painter.Fill(bounds, BackgroundColor);
+        }
+    }
+
+    protected override void OnMouseWheel (MouseEventArgs e)
+    {
+        WheelScrolling?.Invoke(this, EventArgs.Empty);
+        base.OnMouseWheel(e);
     }
 
     protected override void OnGotFocus (EventArgs e)
@@ -187,6 +345,11 @@ internal partial class BufferedDataGridView : DataGridView
 
     protected override void OnPaint (PaintEventArgs e)
     {
+        // These ask Windows each time: too slow for every cell.
+        IsDarkMode = Application.IsDarkModeEnabled;
+        IsFocused = Focused;
+        PaintCount++;
+
         try
         {
             if (PaintWithOverlays)
@@ -322,7 +485,20 @@ internal partial class BufferedDataGridView : DataGridView
         else
         {
             _isDrag = false;
-            base.OnMouseDown(e);
+            var hit = HitTest(e.X, e.Y);
+            if (e.Button == MouseButtons.Left && (ModifierKeys & ~Keys.Control) == Keys.Shift && hit.Type == DataGridViewHitTestType.Cell
+                && SelectRangeTo?.Invoke(hit.RowIndex, hit.ColumnIndex) == true)
+            {
+                _ = Focus();
+            }
+            else if (hit.RowIndex >= 0)
+            {
+                base.OnMouseDown(e);
+            }
+            else
+            {
+                KeepSelection(() => base.OnMouseDown(e));
+            }
         }
     }
 
@@ -385,6 +561,21 @@ internal partial class BufferedDataGridView : DataGridView
     #endregion
 
     #region Private Methods
+
+    private void PlaceFileScrollBar ()
+    {
+        if (_fileScrollBar is { } scrollBar && VerticalScrollBar.Visible)
+        {
+            scrollBar.Bounds = VerticalScrollBar.Bounds;
+            scrollBar.BringToFront();
+        }
+    }
+
+    private void OnFileScrollBarScroll (object? sender, ScrollEventArgs e)
+    {
+        _isFileScrolling = e.Type != ScrollEventType.EndScroll;
+        FileScroll?.Invoke(this, e);
+    }
 
     private BookmarkOverlay GetOverlayForPosition (Point pos)
     {

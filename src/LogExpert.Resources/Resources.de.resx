@@ -2384,6 +2384,9 @@ LogExpert neu starten, um die Änderungen zu übernehmen?</value>
   <data name="LogWindow_UI_CheckBox_ShowHiddenLines" xml:space="preserve">
     <value>Ausgeblendete Zeilen anzeigen</value>
   </data>
+  <data name="LogWindow_UI_StatusLineError_CellSelectionTooLarge" xml:space="preserve">
+    <value>In einer so großen Datei können nur nahe beieinander liegende Zellen ausgewählt werden. Zellauswahl ausschalten, um ganze Zeilen auszuwählen.</value>
+  </data>
   <data name="LogWindow_UI_StatusLineError_HideRulesFailed" xml:space="preserve">
     <value>Ausblendregeln konnten nicht angewendet werden, alle Zeilen werden angezeigt: {0}</value>
   </data>

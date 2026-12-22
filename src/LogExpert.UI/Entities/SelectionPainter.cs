@@ -68,7 +68,8 @@ internal static class SelectionPainter
         }
 
         var style = GetStyle(settings, true, grid.Focused, grid.DefaultCellStyle.SelectionBackColor, Application.IsDarkModeEnabled);
-        using var pen = new Pen(style.Background, Math.Max(1, grid.DeviceDpi / 96f));
+        // Whole pixels: a line 1.5 wide, as at 150 % scaling, is drawn one pixel inside the edge.
+        using var pen = new Pen(style.Background, Math.Max(1, MathF.Round(grid.DeviceDpi / 96f)));
         var state = e.Graphics.Save();
         try
         {

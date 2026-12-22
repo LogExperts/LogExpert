@@ -23,6 +23,7 @@ namespace LogExpert.UI.Controls.LogWindow
             {
                 components.Dispose();
             }
+            ClearCellFonts();
             base.Dispose(disposing);
         }
 

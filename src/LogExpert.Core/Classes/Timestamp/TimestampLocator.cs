@@ -18,6 +18,13 @@ public sealed class TimestampLocator (ITimestampSource source)
     /// number it was found on (unchanged from <paramref name="lineNum"/> if scanning never moved).</returns>
     public (DateTime timestamp, int lineNumber) FindBackward (int lineNum, int lineCount, bool roundToSeconds, CancellationToken token = default)
     {
+        return FindBackward(lineNum, lineCount, roundToSeconds, int.MaxValue, token);
+    }
+
+    /// <inheritdoc cref="FindBackward(int, int, bool, CancellationToken)" />
+    /// <param name="maxLines">Lines to check at most.</param>
+    public (DateTime timestamp, int lineNumber) FindBackward (int lineNum, int lineCount, bool roundToSeconds, int maxLines, CancellationToken token)
+    {
         lock (source.ColumnizerLock)
         {
             if (!source.Columnizer.IsTimeshiftImplemented())
@@ -30,7 +37,7 @@ public sealed class TimestampLocator (ITimestampSource source)
 
             if (lineNum >= 0 && lineNum < lineCount)
             {
-                while (timestamp.CompareTo(DateTime.MinValue) == 0 && lineNum >= 0)
+                while (timestamp.CompareTo(DateTime.MinValue) == 0 && lineNum >= 0 && maxLines-- > 0)
                 {
                     if (token.IsCancellationRequested)
                     {

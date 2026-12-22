@@ -12,6 +12,7 @@ internal sealed class PeriodicProgressReporter : ILoadProgressReporter
     private readonly Task _dispatchTask;
     private readonly CancellationTokenSource _cts = new();
     private readonly TimeSpan _dispatchInterval;
+    private readonly SemaphoreSlim _dispatchNow = new(0);
 
     public event EventHandler<LoadFileEventArgs>? LoadFile;
     public event EventHandler<LoadFileEventArgs>? LoadingStarted;
@@ -61,6 +62,7 @@ internal sealed class PeriodicProgressReporter : ILoadProgressReporter
     public void ReportLoadingFinished ()
     {
         _hasFinished = true;
+        _ = _dispatchNow.Release();
     }
 
     // Dispatch loop (fires in lifecycle order: Started → Progress → NewFile → Complete → Finished)
@@ -72,7 +74,8 @@ internal sealed class PeriodicProgressReporter : ILoadProgressReporter
         {
             try
             {
-                await Task.Delay(_dispatchInterval, token).ConfigureAwait(false);
+                // The user waits for the end of the load: it is not held back until the next interval.
+                _ = await _dispatchNow.WaitAsync(_dispatchInterval, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -125,5 +128,6 @@ internal sealed class PeriodicProgressReporter : ILoadProgressReporter
         _cts.Cancel();
         _ = _dispatchTask.Wait(TimeSpan.FromSeconds(2));
         _cts.Dispose();
+        _dispatchNow.Dispose();
     }
 }

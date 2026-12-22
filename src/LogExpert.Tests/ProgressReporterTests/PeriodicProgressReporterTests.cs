@@ -109,6 +109,18 @@ internal sealed class PeriodicProgressReporterTests
     }
 
     [Test]
+    public void ReportLoadingFinished_DoesNotWaitForTheNextInterval ()
+    {
+        using var reporter = new PeriodicProgressReporter(TimeSpan.FromMinutes(1));
+        using var finished = new ManualResetEventSlim();
+        reporter.LoadingFinished += (_, _) => finished.Set();
+
+        reporter.ReportLoadingFinished();
+
+        Assert.That(finished.Wait(TimeSpan.FromSeconds(10)), Is.True);
+    }
+
+    [Test]
     public void MultipleProgressReports_CoalescedToLatest ()
     {
         using var reporter = new PeriodicProgressReporter(TimeSpan.FromMilliseconds(DISPATCH_MS));

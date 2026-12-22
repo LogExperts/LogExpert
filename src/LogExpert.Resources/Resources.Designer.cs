@@ -3766,6 +3766,15 @@ namespace LogExpert {
         }
         
         /// <summary>
+        ///   查找类似 In a file this large, only cells that are close together can be selected. Turn off cell selection to select whole lines. 的本地化字符串。
+        /// </summary>
+        public static string LogWindow_UI_StatusLineError_CellSelectionTooLarge {
+            get {
+                return ResourceManager.GetString("LogWindow_UI_StatusLineError_CellSelectionTooLarge", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Hide rules could not be applied, all lines are shown: {0} 的本地化字符串。
         /// </summary>
         public static string LogWindow_UI_StatusLineError_HideRulesFailed {

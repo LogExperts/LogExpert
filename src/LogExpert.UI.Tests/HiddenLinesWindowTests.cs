@@ -625,6 +625,36 @@ public sealed class HiddenLinesWindowTests : IDisposable
     }
 
     [Test]
+    public void MultiFileRollover_WhileFollowing_KeepsFollowing ([Values(3, 200)] int newLines)
+    {
+        File.WriteAllLines(_fileName + ".1", Enumerable.Range(0, 900).Select(Text));
+        File.WriteAllLines(_fileName, Enumerable.Range(900, 1000).Select(Text));
+        var log = Open();
+        var finished = false;
+        log.ProgressBarUpdate += (_, progress) => finished |= !progress.Visible;
+        log.SwitchMultiFile(true);
+        PumpUntil(() => finished);
+        var loaded = Task.Run(log.WaitForLoadingFinished);
+        PumpUntil(() => loaded.IsCompleted);
+        var grid = Grid(log);
+        PumpUntil(() => log.GatherSessionSnapshot().LineCount == 1900 && grid.RowCount == log.GatherSessionSnapshot().LineCount - log.HiddenLineCount);
+        log.FollowTailChanged(true, false);
+        Application.DoEvents();
+
+        var next = Path.Join(_directory, "next.tmp");
+        File.WriteAllLines(next, Enumerable.Range(1900, newLines).Select(Text));
+        File.Delete(_fileName + ".1");
+        File.Move(_fileName, _fileName + ".1");
+        File.Move(next, _fileName);
+        PumpUntil(() => log.GatherSessionSnapshot().LineCount == 1000 + newLines && grid.RowCount == 1000 + newLines - log.HiddenLineCount);
+        var settled = System.Diagnostics.Stopwatch.StartNew();
+        PumpUntil(() => settled.ElapsedMilliseconds > 500);
+
+        Assert.That(log.GatherSessionSnapshot().FollowTail, Is.True, "follow tail");
+        Assert.That(grid.FirstDisplayedScrollingRowIndex + grid.DisplayedRowCount(false), Is.EqualTo(grid.RowCount));
+    }
+
+    [Test]
     public void MultiFileRollover_ShiftsHiddenLinesWithTheDroppedFile ()
     {
         File.WriteAllLines(_fileName + ".1", Enumerable.Range(0, 9).Select(Text));
@@ -756,6 +786,33 @@ public sealed class HiddenLinesWindowTests : IDisposable
         TestContext.Progress.WriteLine($"Hide-line scan: {new FileInfo(_fileName).Length} bytes, {LARGE_LINE_COUNT} lines, {log.HiddenLineCount} hidden; " +
             $"scan {scan.TotalMilliseconds:F0} ms; managed delta {memoryAfter - memoryBefore} bytes; maximum UI pump during scan {maximumPump.TotalMilliseconds:F1} ms; " +
             $"reveal hidden last line {reveal.TotalMilliseconds:F0} ms; override off + mid-file scroll {scroll.TotalMilliseconds:F0} ms.");
+    }
+
+    [Test]
+    public void FrozenColumn_IsNotPaintedOver_ByWhatIsScrolledUnderIt ()
+    {
+        File.WriteAllLines(_fileName, Enumerable.Range(0, 200).Select(line => $"2026-01-01 10:00:00.{line:D3} INFO line {line}"));
+        var log = Open();
+        log.FollowTailChanged(false, false);
+        log.ForceColumnizer(new TimestampColumnizer());
+        var grid = Grid(log);
+        grid.Columns[2].Frozen = true;
+        grid.Columns[^1].Width = 3_000;
+        log.GotoLine(100);
+        var frozen = Rectangle.Union(grid.GetColumnDisplayRectangle(1, true), grid.GetColumnDisplayRectangle(2, true));
+        var before = Pixels(grid, frozen);
+
+        grid.HorizontalScrollingOffset = 60;
+
+        Assert.That(grid.HorizontalScrollingOffset, Is.EqualTo(60));
+        Assert.That(Pixels(grid, frozen), Is.EqualTo(before));
+    }
+
+    private static int[] Pixels (DataGridView grid, Rectangle area)
+    {
+        using var bitmap = new Bitmap(grid.Width, grid.Height);
+        grid.DrawToBitmap(bitmap, new Rectangle(Point.Empty, grid.Size));
+        return [.. Enumerable.Range(0, area.Width * area.Height).Select(i => bitmap.GetPixel(area.Left + (i % area.Width), area.Top + (i / area.Width)).ToArgb())];
     }
 
     private LogWindow Open ()
