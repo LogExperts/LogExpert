@@ -74,6 +74,26 @@ public class FilterConditionTests
         Assert.That(Util.TestFilterCondition(filterParams, LineOf(""), _callback), Is.True);
     }
 
+    [Test]
+    public void ThreadsGetTheirOwnRegex_WithTheSameSettings ()
+    {
+        var filterParams = new FilterParams { SearchText = "a+", RangeSearchText = "b+", IsRegex = true, IsRangeSearch = true };
+        filterParams.CreateRegex();
+
+        var clone = filterParams.CloneForThread();
+
+        Assert.Multiple(() =>
+        {
+            foreach (var (own, original) in new[] { (clone.Regex, filterParams.Regex), (clone.RangeRex, filterParams.RangeRex) })
+            {
+                Assert.That(own, Is.Not.SameAs(original));
+                Assert.That(own.ToString(), Is.EqualTo(original.ToString()));
+                Assert.That(own.Options, Is.EqualTo(original.Options));
+                Assert.That(own.MatchTimeout, Is.EqualTo(original.MatchTimeout));
+            }
+        });
+    }
+
     // Gigabytes of short-lived strings otherwise, for a filter over a large file.
     [Test]
     public void Filter_DoesNotCopyTheText ([Values] bool isRangeSearch)

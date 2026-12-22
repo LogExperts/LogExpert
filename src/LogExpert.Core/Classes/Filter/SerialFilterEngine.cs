@@ -21,7 +21,7 @@ public class SerialFilterEngine : IFilterEngine
         ArgumentNullException.ThrowIfNull(callback);
 
         // Snapshot: the caller may mutate its instance (filter panel edits) while the run executes.
-        var snapshot = filterParams.CloneWithCurrentColumnizer();
+        var snapshot = filterParams.CloneForThread();
         snapshot.Reset();
 
         // Snapshot: lines appended during the run belong to the tail path.

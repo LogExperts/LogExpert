@@ -162,8 +162,9 @@ split is two *apply phases* of the **Session Snapshot**, not a partial read).
 - **Filter Engine** (`IFilterEngine`) — A Core module that executes one full
   **Filter Run** over a log file. Two engines implement the seam — the
   **Serial** and the **Parallel** engine (`SerialFilterEngine`,
-  `ParallelFilterEngine`, the latter wrapping `FilterStarter`'s
-  chunk-and-merge) — selected by the `MultiThreadFilter` preference and held
+  `ParallelFilterEngine`, the latter evaluating lines straight from the file,
+  or wrapping `FilterStarter`'s chunk-and-merge when that is not possible;
+  filters that depend on earlier lines always run serially) — selected by the `MultiThreadFilter` preference and held
   to an identical, equivalence-test-pinned contract: sorted-ascending
   duplicate-free output, `FilterParams` and line count snapshotted at entry,
   failures and cancellation narrated as outcomes, never thrown or shown by

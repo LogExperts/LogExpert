@@ -121,6 +121,18 @@ public class FilterParams : ICloneable
         return newParams;
     }
 
+    // A copy for one filtering thread. Threads that share a Regex compete for its cached matcher, which made regex
+    // filters two to three times slower.
+    internal FilterParams CloneForThread ()
+    {
+        var clone = CloneWithCurrentColumnizer();
+        clone.Regex = CopyOf(Regex);
+        clone.RangeRex = CopyOf(RangeRex);
+        return clone;
+
+        static Regex CopyOf (Regex regex) => regex == null ? null : new Regex(regex.ToString(), regex.Options, regex.MatchTimeout);
+    }
+
     // call after deserialization!
     public void Init ()
     {

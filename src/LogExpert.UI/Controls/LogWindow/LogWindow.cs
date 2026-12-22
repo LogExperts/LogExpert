@@ -4861,7 +4861,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         SendProgressBarUpdate();
 
         IFilterEngine engine = ConfigManager.Settings.Preferences.MultiThreadFilter
-            ? new ParallelFilterEngine()
+            ? new ParallelFilterEngine(_logFileReader)
             : new SerialFilterEngine();
 
         ColumnizerCallback callback = new(this);

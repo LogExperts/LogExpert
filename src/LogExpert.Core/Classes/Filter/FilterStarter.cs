@@ -119,7 +119,7 @@ public class FilterStarter
         _logger.Info(CultureInfo.InvariantCulture, "Started Filter worker [{0}] for line {1}", Environment.CurrentManagedThreadId, startLine);
 
         // Give every thread own copies of ColumnizerCallback and FilterParams, because the state of the objects changes while filtering
-        var threadFilterParams = filterParams.CloneWithCurrentColumnizer();
+        var threadFilterParams = filterParams.CloneForThread();
         Filter filter = new(_callback.Clone());
 
         if (!cancellationToken.IsCancellationRequested)
