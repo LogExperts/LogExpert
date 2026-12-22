@@ -203,6 +203,25 @@ public sealed class ColumnizerToolbarTests : IDisposable
         Assert.That(log.CurrentColumnizer, Is.SameAs(inUse));
     }
 
+    // The Square Bracket Columnizer detects its columns while the best columnizer is searched.
+    [Test]
+    public void ClickedAutoColumnizer_KeepsTheDetectedColumns ([Values] bool isSameColumnizerInUse)
+    {
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 100).Select(line => $"2022-03-21 11:34:34.505[one][two][three][four][five][six]Message {line}"));
+        Open(_firstFile);
+        if (isSameColumnizerInUse)
+        {
+            Pick(new SquareBracketColumnizer().GetName());
+        }
+
+        OpenList().Single(row => row.Text == AutoColumnizer.NAME).PerformClick();
+
+        var columnizer = _window!.CurrentLogWindow.CurrentColumnizer;
+        Assert.That(columnizer, Is.TypeOf<SquareBracketColumnizer>());
+        Assert.That(columnizer.GetColumnNames(), Has.Length.EqualTo(9).And.Contains("Date").And.Contains("Time"));
+        Assert.That(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers, Has.None.SameAs(columnizer));
+    }
+
     [Test]
     public void ClickInAnOpenList_DoesNothing_OnceTheButtonIsLocked ()
     {

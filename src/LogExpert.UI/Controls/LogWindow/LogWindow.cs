@@ -6517,12 +6517,20 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     public void ForceColumnizer (ILogLineMemoryColumnizer columnizer)
     {
         // The "Auto Columnizer" is replaced here already, so that a reload keeps the columnizer it finds.
-        columnizer = ColumnizerPicker.FindReplacementForAutoMemoryColumnizer(FileName, _logFileReader, columnizer, _pluginRegistry.RegisteredColumnizers);
+        var found = ColumnizerPicker.FindReplacementForAutoMemoryColumnizer(FileName, _logFileReader, columnizer, _pluginRegistry.RegisteredColumnizers);
 
-        // The instance in use may hold what it read while the file loaded, such as the CSV column names.
-        _forcedColumnizer = columnizer.GetType() == CurrentColumnizer.GetType()
-            ? CurrentColumnizer
-            : ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
+        if (found is IPreProcessColumnizerMemory && found.GetType() == CurrentColumnizer.GetType())
+        {
+            // The instance in use holds what it read while the file loaded, such as the CSV column names.
+            _forcedColumnizer = CurrentColumnizer;
+        }
+        else
+        {
+            _forcedColumnizer = found == columnizer
+                ? ColumnizerPicker.CloneMemoryColumnizer(found, ConfigManager.ActiveConfigDir)
+                : ColumnizerPicker.CloneFoundMemoryColumnizer(found, ConfigManager.ActiveConfigDir);
+        }
+
         SetColumnizer(_forcedColumnizer);
     }
 

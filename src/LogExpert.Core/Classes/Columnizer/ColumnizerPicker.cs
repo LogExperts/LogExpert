@@ -94,6 +94,19 @@ public static class ColumnizerPicker
     }
 
     /// <summary>
+    /// Creates an independent instance of a columnizer that <see cref="FindMemoryColumnizer"/> has returned.
+    /// </summary>
+    /// <remarks>Some columnizers detect their column layout while the best one is searched. Unlike
+    /// <see cref="CloneMemoryColumnizer"/>, this method keeps that layout.</remarks>
+    /// <param name="columnizer">The columnizer that was found.</param>
+    /// <param name="directory">The directory path from which to load the configuration for the new columnizer instance.</param>
+    /// <returns>A new instance with the detected layout, or null if the columnizer is null or cannot be cloned.</returns>
+    public static ILogLineMemoryColumnizer CloneFoundMemoryColumnizer (ILogLineMemoryColumnizer columnizer, string directory)
+    {
+        return (columnizer as IColumnizerSnapshotMemory)?.CreateSnapshot() ?? CloneMemoryColumnizer(columnizer, directory);
+    }
+
+    /// <summary>
     /// Selects an appropriate log line columnizer for the specified file, replacing the auto columnizer if necessary.
     /// </summary>
     /// <remarks>If the provided columnizer is null or set to auto, this method attempts to find a suitable
