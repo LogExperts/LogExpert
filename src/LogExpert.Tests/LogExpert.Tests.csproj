@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\AutoColumnizer\AutoColumnizer.csproj" />
     <ProjectReference Include="..\ColumnizerLib\ColumnizerLib.csproj" />
+    <Compile Include="..\LogExpert.UI.Tests\ClipboardTurn.cs" Link="Extensions\ClipboardTurn.cs" />
     <ProjectReference Include="..\CsvColumnizer\CsvColumnizer.csproj" />
     <ProjectReference Include="..\JsonColumnizer\JsonColumnizer.csproj" />
     <ProjectReference Include="..\JsonCompactColumnizer\JsonCompactColumnizer.csproj" />

@@ -1,4 +1,5 @@
 using LogExpert.UI.Extensions;
+using LogExpert.UI.Tests;
 
 using NUnit.Framework;
 
@@ -17,6 +18,20 @@ namespace LogExpert.Tests.Extensions;
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1303:Do not pass literals as localized parameters", Justification = "Unit Tests")]
 public class ClipboardHelperTests
 {
+    private ClipboardTurn _turn = null!;
+
+    [SetUp]
+    public void SetUp ()
+    {
+        _turn = new ClipboardTurn();
+    }
+
+    [TearDown]
+    public void TearDown ()
+    {
+        _turn.Dispose();
+    }
+
     [Test]
     public void TrySetText_ClipboardAvailable_PlacesTextAndReturnsTrue ()
     {

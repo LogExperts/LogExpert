@@ -475,6 +475,7 @@ public sealed class HiddenLinesWindowTests : IDisposable
     [Test]
     public void CopySelectedRows_CopiesOnlyTheSelectedVisibleLines ()
     {
+        using var turn = new ClipboardTurn();
         var log = Open();
         var grid = Grid(log);
         grid.ClearSelection();
