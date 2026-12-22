@@ -208,6 +208,17 @@ public class TimestampLocatorTests
         readerMock.Verify(r => r.GetLogLineMemory(It.IsAny<int>()), Times.Never);
     }
 
+    [TestCase(2, false)]
+    [TestCase(3, true)]
+    public void FindBackward_ChecksAtMostMaxLines (int maxLines, bool isFound)
+    {
+        var locator = LocatorOver("2026-01-01 10:00:00", NoTime, NoTime);
+
+        var (timestamp, _) = locator.FindBackward(2, 3, roundToSeconds: false, maxLines, CancellationToken.None);
+
+        Assert.That(timestamp, Is.EqualTo(isFound ? At("2026-01-01 10:00:00") : DateTime.MinValue));
+    }
+
     [Test]
     public void FindBackward_PositionsTheCallbackOnEachLineItInspects ()
     {

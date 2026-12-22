@@ -51,6 +51,9 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private const int PROGRESS_BAR_MODULO = 1000;
     private const int WAIT_TIME = 500;
     private const int OVERSCAN = 20;
+
+    // The first and last timestamp are searched on the UI thread. A columnizer that finds none must not read the whole file.
+    private const int TIMESTAMP_LIMIT_LINES = 10_000;
     private const int COLUMN_FINDER_HEIGHT = 28;
     private const int WORKER_SHUTDOWN_TIMEOUT = 2000; // ms to wait for a worker task to drain during teardown before giving up
     private const string FONT_COURIER_NEW = "Courier New";
@@ -160,6 +163,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private ReloadMemento _reloadMemento;
     private int _reloadOverloadCounter;
     private SortedList<int, RowHeightEntry> _rowHeightList = [];
+    private (BufferedDataGridView Grid, int PaintCount, ILogLineMemory Line, HighlightEntry Entry) _rowHighlight;
+    private readonly CellFont[] _cellFonts = new CellFont[4]; // normal, bold, italic, bold italic
     private int _selectedCol; // set by context menu event for column headers only
 
     /// <summary>The deserialize-once result of the Session File read, kept for the window-open
@@ -1129,16 +1134,17 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         var map = _visibleRows.Map;
         if (map.HiddenCount == 0)
         {
-            _columnCache.Prefetch(_logFileReader, firstVisible, visibleCount);
+            _columnCache.Prefetch(_logFileReader, _visibleRows.WindowStart + firstVisible, visibleCount);
             return;
         }
 
         // Visible rows may be far apart in the file: pin only the lines they display.
-        var endRow = Math.Min(firstVisible + visibleCount, map.VisibleCount);
-        var lines = new int[Math.Max(0, endRow - firstVisible)];
+        var firstRow = _visibleRows.WindowStart + firstVisible;
+        var endRow = Math.Min(firstRow + visibleCount, map.VisibleCount);
+        var lines = new int[Math.Max(0, endRow - firstRow)];
         for (var i = 0; i < lines.Length; i++)
         {
-            lines[i] = map.RowToLine(firstVisible + i);
+            lines[i] = map.RowToLine(firstRow + i);
         }
 
         _columnCache.PrefetchLines(_logFileReader, lines);
@@ -1240,7 +1246,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnDataGridViewCurrentCellChanged (object sender, EventArgs e)
     {
-        if (dataGridView.CurrentRow != null)
+        if (CurrentLineNum >= 0)
         {
             _statusEventArgs.CurrentLineNum = CurrentLineNum + 1;
             SendStatusLineUpdate();
@@ -1311,7 +1317,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         // Only within the clip of the grid: it hides what is scrolled under frozen columns.
         var state = e.Graphics.Save();
         e.Graphics.SetClip(e.CellBounds, CombineMode.Intersect);
-        CellPainting(gridView.Focused, e.RowIndex, e.ColumnIndex, true, e);
+        CellPainting(gridView.IsFocused, e.RowIndex, e.ColumnIndex, true, e);
         e.Graphics.Restore(state);
     }
 
@@ -1380,29 +1386,30 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnDataGridViewScroll (object sender, ScrollEventArgs e)
     {
-        if (e.ScrollOrientation == ScrollOrientation.VerticalScroll)
+        if (e.ScrollOrientation == ScrollOrientation.VerticalScroll && !_visibleRows.IsMovingWindow)
         {
-            if (dataGridView.DisplayedRowCount(false) + dataGridView.FirstDisplayedScrollingRowIndex >= dataGridView.RowCount)
-            {
-                //this.guiStateArgs.FollowTail = true;
-                if (!_guiStateArgs.FollowTail)
-                {
-                    FollowTailChanged(true, false);
-                }
-
-                OnTailFollowed(EventArgs.Empty);
-            }
-            else
-            {
-                //this.guiStateArgs.FollowTail = false;
-                if (_guiStateArgs.FollowTail)
-                {
-                    FollowTailChanged(false, false);
-                }
-            }
-
-            SendGuiStateUpdate();
+            OnRowsScrolled();
         }
+    }
+
+    // Follow-tail is on exactly while the end of the file is visible.
+    private void OnRowsScrolled ()
+    {
+        if (_visibleRows.IsLastRowDisplayed)
+        {
+            if (!_guiStateArgs.FollowTail)
+            {
+                FollowTailChanged(true, false);
+            }
+
+            OnTailFollowed(EventArgs.Empty);
+        }
+        else if (_guiStateArgs.FollowTail)
+        {
+            FollowTailChanged(false, false);
+        }
+
+        SendGuiStateUpdate();
     }
 
     [SupportedOSPlatform("windows")]
@@ -1507,7 +1514,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         if (_logFileReader != null && dataGridView.RowCount > 0 && _guiStateArgs.FollowTail)
         {
-            dataGridView.FirstDisplayedScrollingRowIndex = dataGridView.RowCount - 1;
+            _visibleRows.ScrollToEnd();
         }
     }
 
@@ -1523,7 +1530,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         try
         {
             //_logger.Debug("OnSelectionChangedTriggerSignal: Selection changed trigger");
-            selCount = dataGridView.SelectedRows.Count;
+            selCount = _visibleRows.SelectedRowCount;
             if (selCount > 1)
             {
                 StatusLineText(string.Format(CultureInfo.InvariantCulture, Resources.LogWindow_UI_StatusLineText_SelCountSelectedLines, selCount));
@@ -1631,12 +1638,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnDataGridContextMenuStripOpening (object sender, CancelEventArgs e)
     {
-        var lineNum = -1;
-        if (dataGridView.CurrentRow != null)
-        {
-            lineNum = CurrentLineNum;
-        }
-
+        var lineNum = CurrentLineNum;
         if (lineNum == -1)
         {
             return;
@@ -1645,7 +1647,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         var (timeStamp, lastLineNumber) = GetTimestampForLine(lineNum, false);
         lineNum = lastLineNumber;
 
-        copyToTabToolStripMenuItem.Enabled = dataGridView.SelectedCells.Count > 0;
+        copyToTabToolStripMenuItem.Enabled = _visibleRows.SelectedRowCount > 0 || dataGridView.SelectedCells.Count > 0;
         scrollAllTabsToTimestampToolStripMenuItem.Enabled = CurrentColumnizer.IsTimeshiftImplemented()
                                                             && timeStamp != DateTime.MinValue;
 
@@ -1653,7 +1655,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                                                             FilterPipe != null &&
                                                             FilterPipe.GetOriginalLineNum(lineNum) != -1;
 
-        markEditModeToolStripMenuItem.Enabled = !dataGridView.CurrentCell.ReadOnly;
+        markEditModeToolStripMenuItem.Enabled = dataGridView.CurrentCell is { ReadOnly: false };
 
         // Remove all "old" plugin entries
         var index = dataGridContextMenuStrip.Items.IndexOf(pluginSeparator);
@@ -1818,7 +1820,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnLocateLineInOriginalFileToolStripMenuItemClick (object sender, EventArgs e)
     {
-        if (dataGridView.CurrentRow != null && FilterPipe != null)
+        if (CurrentLineNum >= 0 && FilterPipe != null)
         {
             var lineNum = FilterPipe.GetOriginalLineNum(CurrentLineNum);
             if (lineNum != -1)
@@ -2805,7 +2807,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         if (PublishTrackedMap(0) && _guiStateArgs.FollowTail && dataGridView.RowCount > 0)
         {
             _columnCache.MarkPrefetchStale();
-            dataGridView.FirstDisplayedScrollingRowIndex = dataGridView.RowCount - 1;
+            _visibleRows.ScrollToEnd();
         }
 
         dataGridView.Invalidate();
@@ -2823,13 +2825,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     /// <summary>Original line displayed in a main-grid row, or -1.</summary>
     private int RowToLine (int row)
     {
-        return _visibleRows.Map.RowToLine(row);
-    }
-
-    /// <summary>Main-grid row of an original line, or -1 when it is hidden or out of range.</summary>
-    private int LineToRow (int line)
-    {
-        return _visibleRows.Map.LineToRow(line);
+        return _visibleRows.GridRowToLine(row);
     }
 
     /// <summary>
@@ -2849,7 +2845,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             ShowHiddenLines = true;
         }
 
-        return _visibleRows.Map.NearestRow(line);
+        return _visibleRows.ShowLine(line);
     }
 
     /// <summary>Line navigation may run once the file is loaded and the first visibility scan is published.</summary>
@@ -2871,6 +2867,15 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     bool IVisibleRowsHost.IsFollowTail => _guiStateArgs.FollowTail;
 
     bool IVisibleRowsHost.HasRowHeights => _rowHeightList.Count > 0;
+
+    void IVisibleRowsHost.RowsScrolled () => OnRowsScrolled();
+
+    void IVisibleRowsHost.CellSelectionTooLarge ()
+    {
+        StatusLineError(Resources.LogWindow_UI_StatusLineError_CellSelectionTooLarge);
+    }
+
+    void IVisibleRowsHost.CopySelection () => CopyMarkedLinesToClipboard();
 
     void IVisibleRowsHost.MarkPrefetchStale ()
     {
@@ -3596,7 +3601,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 // Do NOT call InvalidatePrefetch() here — it unpins buffers, creating a
                 // window where the GC thread can evict and return blocks to the pool.
                 _columnCache.MarkPrefetchStale();
-                dataGridView.FirstDisplayedScrollingRowIndex = dataGridView.RowCount - 1;
+                _visibleRows.ScrollToEnd();
                 OnTailFollowed(EventArgs.Empty);
             }
 
@@ -3835,7 +3840,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         if (_logFileReader != null)
         {
-            dataGridView.RowCount = _visibleRows.Map.VisibleCount;
+            dataGridView.RowCount = _visibleRows.GridRowCount;
         }
 
         if (_filterResultList != null)
@@ -3975,12 +3980,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
     }
 
-    private void PaintCell (DataGridViewCellPaintingEventArgs e, HighlightEntry groundEntry, SelectionCellStyle selection)
+    private void PaintCell (DataGridViewCellPaintingEventArgs e, HighlightEntry groundEntry, SelectionCellStyle selection, Color background, bool darkMode, int dividerWidth)
     {
-        PaintHighlightedCell(e, groundEntry, selection);
+        PaintHighlightedCell(e, groundEntry, selection, background, darkMode, dividerWidth);
     }
 
-    private void PaintHighlightedCell (DataGridViewCellPaintingEventArgs e, HighlightEntry groundEntry, SelectionCellStyle selection)
+    private void PaintHighlightedCell (DataGridViewCellPaintingEventArgs e, HighlightEntry groundEntry, SelectionCellStyle selection, Color background, bool darkMode, int dividerWidth)
     {
         var column = e.Value as IColumnMemory;
 
@@ -3996,7 +4001,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         var he = new HighlightEntry
         {
             SearchText = column.DisplayValue.ToString(),
-            ForegroundColor = PaintHelper.GetForeColorFromHighlightEntry(groundEntry, Application.IsDarkModeEnabled),
+            ForegroundColor = PaintHelper.GetForeColorFromHighlightEntry(groundEntry, darkMode),
             BackgroundColor = groundEntry?.BackgroundColor ?? Color.Empty,
             IsWordMatch = true
         };
@@ -4048,52 +4053,64 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             valBounds.Height -= e.CellStyle.Padding.Vertical;
         }
 
-        var flags =
-                TextFormatFlags.Left
-                | TextFormatFlags.SingleLine
-                | TextFormatFlags.NoPrefix
-                | TextFormatFlags.PreserveGraphicsClipping
-                | TextFormatFlags.NoPadding
-                | TextFormatFlags.VerticalCenter
-                | TextFormatFlags.TextBoxControl;
-
         var wordPos = valBounds.Location;
-        Size proposedSize = new(valBounds.Width, valBounds.Height);
+        var visible = Rectangle.Intersect(Rectangle.Round(e.Graphics.ClipBounds), e.ClipBounds);
 
-        foreach (var segment in paintSegments)
+        using var painter = new CellPainter(e.Graphics, visible);
+        var cellBackground = CellPainter.Blend(background, e.CellStyle.BackColor);
+        painter.Fill(e.CellBounds, cellBackground);
+
+        for (var i = 0; i < paintSegments.Count && wordPos.X < visible.Right; i++)
         {
-            var font = segment.IsBold ? BoldFont : NormalFont;
+            var segment = paintSegments[i];
             // Italic only applies to substituted glyphs; raw runs never set it.
-            if (segment.IsItalic)
-            {
-                font = new Font(font, font.Style | FontStyle.Italic);
-            }
+            var cellFont = GetCellFont(segment.IsBold, segment.IsItalic);
 
-            using var bgBrush = segment.BackColor != Color.Empty
-                ? new SolidBrush(segment.BackColor)
-                : null;
-
-            var wordSize = TextRenderer.MeasureText(e.Graphics, segment.RenderedText, font, proposedSize, flags);
-            wordSize.Height = e.CellBounds.Height;
-            Rectangle wordRect = new(wordPos, wordSize);
+            var paintsBackground = !selection.FillBackground && segment.BackColor.A > 0 && !segment.NoBackground && segment.BackColor != background;
+            // Measuring costs as much as drawing. The last run needs no width unless its background differs from the cell's.
+            var width = i == paintSegments.Count - 1 && !paintsBackground
+                ? valBounds.Right - wordPos.X
+                : painter.MeasureText(segment.RenderedText, cellFont);
+            Rectangle wordRect = new(wordPos, new Size(width, e.CellBounds.Height));
 
             var foreColor = selection.Foreground(segment.ForeColor);
-            if (!selection.FillBackground)
+            if (paintsBackground)
             {
-                if (bgBrush != null && !segment.NoBackground)
-                {
-                    e.Graphics.FillRectangle(bgBrush, wordRect);
-                }
+                painter.Fill(wordRect, CellPainter.Blend(segment.BackColor, cellBackground));
             }
 
-            TextRenderer.DrawText(e.Graphics, segment.RenderedText, font, wordRect, foreColor, flags);
-            wordPos.Offset(wordSize.Width, 0);
-
-            if (segment.IsItalic)
-            {
-                font.Dispose();
-            }
+            painter.DrawText(segment.RenderedText, cellFont, wordRect, foreColor);
+            wordPos.Offset(width, 0);
         }
+
+        // The line right of some columns belongs to the border, which the grid does not paint for a cell painted here.
+        if (dividerWidth > 0)
+        {
+            painter.Fill(new Rectangle(e.CellBounds.Right - dividerWidth, e.CellBounds.Top, dividerWidth, e.CellBounds.Height), SystemColors.ControlDark);
+        }
+    }
+
+    private CellFont GetCellFont (bool isBold, bool isItalic)
+    {
+        var index = (isBold ? 1 : 0) + (isItalic ? 2 : 0);
+        if (_cellFonts[index] == null)
+        {
+            var font = isBold ? BoldFont : NormalFont;
+            using var italicFont = isItalic ? new Font(font, font.Style | FontStyle.Italic) : null;
+            _cellFonts[index] = new CellFont(italicFont ?? font);
+        }
+
+        return _cellFonts[index];
+    }
+
+    private void ClearCellFonts ()
+    {
+        foreach (var cellFont in _cellFonts)
+        {
+            cellFont?.Dispose();
+        }
+
+        Array.Clear(_cellFonts);
     }
 
     /// <summary>
@@ -4327,7 +4344,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         if (CurrentColumnizer.IsTimeshiftImplemented())
         {
-            if (dataGridView.CurrentRow != null)
+            if (CurrentLineNum >= 0)
             {
                 SyncTimestampDisplay(CurrentLineNum);
             }
@@ -4388,15 +4405,9 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             }
 
             // show time difference between 2 selected lines
-            if (dataGridView.SelectedRows.Count == 2)
+            var selectedRowCount = _visibleRows.SelectedRowCount;
+            if (selectedRowCount == 2 && _visibleRows.GetSelectedLines() is [var line1, var line2])
             {
-                var line1 = RowToLine(dataGridView.SelectedRows[0].Index);
-                var line2 = RowToLine(dataGridView.SelectedRows[1].Index);
-                if (line1 > line2)
-                {
-                    (line2, line1) = (line1, line2);
-                }
-
                 var (timeStamp1, _) = GetTimestampForLine(line1, false);
                 var (timeStamp2, _) = GetTimestampForLine(line2, false);
                 //TimeSpan span = TimeSpan.FromTicks(timeStamp2.Ticks - timeStamp1.Ticks);
@@ -4408,7 +4419,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             }
             else
             {
-                if (!IsMultiFile && dataGridView.SelectedRows.Count == 1)
+                if (!IsMultiFile && selectedRowCount == 1)
                 {
                     StatusLineText(string.Empty);
                 }
@@ -4550,7 +4561,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void StartEditMode ()
     {
-        if (!dataGridView.CurrentCell.ReadOnly)
+        if (dataGridView.CurrentCell is { ReadOnly: false })
         {
             _ = dataGridView.BeginEdit(false);
             if (dataGridView.EditingControl != null)
@@ -5250,7 +5261,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         {
             try
             {
-                if (dataGridView.CurrentRow != null && dataGridView.CurrentRow.Index > -1)
+                if (CurrentLineNum >= 0)
                 {
                     var fileName = _logFileReader.GetLogFileNameForLine(CurrentLineNum);
                     if (fileName != null)
@@ -5577,6 +5588,18 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
     }
 
+    // Null when there is nothing to copy.
+    [SupportedOSPlatform("windows")]
+    private DataObject GetSelectedCells ()
+    {
+        if (!_visibleRows.TryGetClipboardContent(out var data))
+        {
+            ((IVisibleRowsHost)this).CellSelectionTooLarge();
+        }
+
+        return data;
+    }
+
     [SupportedOSPlatform("windows")]
     private void CopyMarkedLinesToClipboard ()
     {
@@ -5585,13 +5608,16 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         if (_guiStateArgs.CellSelectMode)
         {
-            var data = dataGridView.GetClipboardContent();
+            if (GetSelectedCells() is not { } data)
+            {
+                return;
+            }
 
             // Replace the UnicodeText payload with the substituted form. Default
             // EnabledCodepoints exclude TAB/LF/CR so the grid's cell/line separators
             // are preserved; users who opt in to those codepoints will see those
             // separators substituted too.
-            if (transformDisplayedForm && data is not null && data.TryGetData<string>(DataFormats.UnicodeText, out var unicodeText))
+            if (transformDisplayedForm && data.TryGetData<string>(DataFormats.UnicodeText, out var unicodeText))
             {
                 var transformed = SubstitutedClipboardBuilder.Build(unicodeText.AsSpan(), 0, unicodeText.Length, clipboardSettings);
                 data = new DataObject(DataFormats.UnicodeText, transformed);
@@ -5604,16 +5630,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
         else
         {
-            List<int> lineNumList = [];
-            foreach (DataGridViewRow row in dataGridView.SelectedRows)
-            {
-                if (row.Index != -1)
-                {
-                    lineNumList.Add(RowToLine(row.Index));
-                }
-            }
-
-            lineNumList.Sort();
+            var lineNumList = _visibleRows.GetSelectedLines();
             StringBuilder clipText = new();
             LogExpertCallback callback = new(this);
 
@@ -5687,22 +5704,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     }
 
     [SupportedOSPlatform("windows")]
-    private List<int> GetSelectedContent ()
+    internal List<int> GetSelectedContent ()
     {
         if (dataGridView.SelectionMode == DataGridViewSelectionMode.FullRowSelect)
         {
-            List<int> lineNumList = [];
-
-            foreach (DataGridViewRow row in dataGridView.SelectedRows)
-            {
-                if (row.Index != -1)
-                {
-                    lineNumList.Add(RowToLine(row.Index));
-                }
-            }
-
-            lineNumList.Sort();
-            return lineNumList;
+            return _visibleRows.GetSelectedLines();
         }
 
         return [];
@@ -5720,8 +5726,10 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             return;
         }
 
-        (_guiStateArgs.MinTimestamp, _) = _timestampLocator.FindForward(0, _logFileReader.LineCount, true);
-        (_guiStateArgs.MaxTimestamp, _) = GetTimestampForLine(_logFileReader.LineCount - 1, true);
+        (_guiStateArgs.MinTimestamp, _) = _timestampLocator.FindForward(0, Math.Min(_logFileReader.LineCount, TIMESTAMP_LIMIT_LINES), true);
+        var (maxTimestamp, _) = _timestampLocator.FindBackward(_logFileReader.LineCount - 1, _logFileReader.LineCount, true, TIMESTAMP_LIMIT_LINES, _cts.Token);
+        // Not found: no upper limit, or the control would reset every time to the year 1.
+        _guiStateArgs.MaxTimestamp = maxTimestamp == DateTime.MinValue ? DateTime.MaxValue : maxTimestamp;
         SendGuiStateUpdate();
     }
 
@@ -5820,13 +5828,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void ChangeRowHeight (bool decrease)
     {
-        var rowNum = dataGridView.CurrentCellAddress.Y;
-        if (rowNum < 0 || rowNum >= dataGridView.RowCount)
+        var lineNum = CurrentLineNum;
+        if (lineNum < 0)
         {
             return;
         }
-
-        var lineNum = RowToLine(rowNum);
 
         if (decrease)
         {
@@ -5864,8 +5870,13 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             entry.Height += _lineHeight;
         }
 
-        dataGridView.UpdateRowHeightInfo(rowNum, false);
-        if (rowNum == dataGridView.RowCount - 1 && _guiStateArgs.FollowTail)
+        var rowNum = dataGridView.CurrentCellAddress.Y;
+        if (rowNum >= 0)
+        {
+            dataGridView.UpdateRowHeightInfo(rowNum, false);
+        }
+
+        if (rowNum >= 0 && rowNum == dataGridView.RowCount - 1 && _guiStateArgs.FollowTail)
         {
             dataGridView.FirstDisplayedScrollingRowIndex = rowNum;
         }
@@ -5876,7 +5887,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private int GetRowHeight (int rowNum)
     {
         // _rowHeightList is keyed by original line (it is saved in the Session File).
-        return _rowHeightList.TryGetValue(RowToLine(rowNum), out var value)
+        return _rowHeightList.Count > 0 && _rowHeightList.TryGetValue(RowToLine(rowNum), out var value)
             ? value.Height
             : _lineHeight;
     }
@@ -5893,6 +5904,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private void AddBookmarkAndEditComment ()
     {
         var lineNum = CurrentLineNum;
+        if (lineNum < 0)
+        {
+            return;
+        }
+
         if (!_bookmarkProvider.IsBookmarkAtLine(lineNum))
         {
             ToggleBookmark();
@@ -5933,14 +5949,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         {
             SetCellSelectionMode(false);
             _noSelectionUpdates = true;
-            for (var i = range.StartLine; i <= range.EndLine; ++i)
-            {
-                var row = LineToRow(i);
-                if (row >= 0)
-                {
-                    dataGridView.Rows[row].Selected = true;
-                }
-            }
+            _visibleRows.SelectLines(range.StartLine, range.EndLine);
 
             _noSelectionUpdates = false;
             UpdateSelectionDisplay();
@@ -6529,7 +6538,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public void SetColumnizer (ILogLineMemoryColumnizer columnizer, BufferedDataGridView gridView)
     {
-        PaintHelper.SetColumnizer(columnizer, gridView);
+        gridView.KeepSelection(() => PaintHelper.SetColumnizer(columnizer, gridView));
 
         gridView.Refresh();
         AutoResizeColumns(gridView);
@@ -6757,23 +6766,32 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
 
         {
-            var entry = FindFirstNoWordMatchHighlightEntry(line);
+            var gridView = isFilteredGridView ? filterGridView : dataGridView;
+            var darkMode = gridView.IsDarkMode;
+            var entry = GetRowHighlightEntry(gridView, line);
+
             var selection = SelectionPainter.GetStyle(Preferences.SelectionHighlight,
-                e.State.HasFlag(DataGridViewElementStates.Selected), focused, e.CellStyle.SelectionBackColor, Application.IsDarkModeEnabled);
-            if (!selection.PaintBackground(e))
+                e.State.HasFlag(DataGridViewElementStates.Selected), focused, e.CellStyle.SelectionBackColor, darkMode);
+            var background = selection.FillBackground ? selection.Background : PaintHelper.GetBackColorFromHighlightEntry(entry, darkMode);
+            if (background.A == 0)
             {
-                e.CellStyle.BackColor = PaintHelper.GetBackColorFromHighlightEntry(entry, Application.IsDarkModeEnabled);
-                e.PaintBackground(e.ClipBounds, false);
+                // The entry sets only the text color.
+                background = PaintHelper.GetBackColorFromHighlightEntry(null, darkMode);
             }
 
             if (DebugOptions.DisableWordHighlight)
             {
+                using (var brush = new SolidBrush(background))
+                {
+                    e.Graphics.FillRectangle(brush, e.CellBounds);
+                }
+
                 e.CellStyle.SelectionForeColor = selection.Foreground(e.CellStyle.ForeColor);
                 e.PaintContent(e.CellBounds);
             }
             else
             {
-                PaintCell(e, entry, selection);
+                PaintCell(e, entry, selection, background, darkMode, gridView.Columns[columnIndex].DividerWidth);
             }
 
             if (columnIndex == 0)
@@ -6795,16 +6813,31 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                         var fontName = isFilteredGridView ? FONT_VERDANA : FONT_COURIER_NEW;
                         var stringToDraw = isFilteredGridView ? "!" : "i";
 
-                        using var brush2 = new SolidBrush(PaintHelper.GetBookmarkMarkerTextColor(Application.IsDarkModeEnabled));
+                        using var brush2 = new SolidBrush(PaintHelper.GetBookmarkMarkerTextColor(darkMode));
                         using var font = new Font(fontName, Preferences.Font.Size, FontStyle.Bold);
                         e.Graphics.DrawString(stringToDraw, font, brush2, new RectangleF(rect.Left, rect.Top, rect.Width, rect.Height), _format);
                     }
                 }
             }
 
-            e.Paint(e.CellBounds, DataGridViewPaintParts.Border);
+            if (gridView.CellBorderStyle != DataGridViewCellBorderStyle.None || DebugOptions.DisableWordHighlight)
+            {
+                e.Paint(e.CellBounds, DataGridViewPaintParts.Border);
+            }
+
             e.Handled = true;
         }
+    }
+
+    // All cells of a row share the entry, so the rules run once per line and paint.
+    private HighlightEntry GetRowHighlightEntry (BufferedDataGridView gridView, ILogLineMemory line)
+    {
+        if (_rowHighlight.Grid != gridView || _rowHighlight.PaintCount != gridView.PaintCount || !ReferenceEquals(_rowHighlight.Line, line))
+        {
+            _rowHighlight = (gridView, gridView.PaintCount, line, FindFirstNoWordMatchHighlightEntry(line));
+        }
+
+        return _rowHighlight.Entry;
     }
 
     public void OnDataGridViewCellPainting (object sender, DataGridViewCellPaintingEventArgs e)
@@ -6813,7 +6846,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         // Only within the clip of the grid: it hides what is scrolled under frozen columns.
         var state = e.Graphics.Save();
         e.Graphics.SetClip(e.CellBounds, CombineMode.Intersect);
-        CellPainting(gridView.Focused, e.RowIndex, e.ColumnIndex, false, e);
+        CellPainting(gridView.IsFocused, e.RowIndex, e.ColumnIndex, false, e);
         e.Graphics.Restore(state);
     }
 
@@ -6893,7 +6926,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 // Mark stale instead of invalidating — keeps old buffers pinned until
                 // the next Prefetch atomically swaps in new pins.
                 _columnCache.MarkPrefetchStale();
-                dataGridView.FirstDisplayedScrollingRowIndex = dataGridView.RowCount - 1;
+                _visibleRows.ScrollToEnd();
             }
         }
 
@@ -7232,10 +7265,16 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
     }
 
+    // Rows[i] would create a row object for every line that was ever displayed.
+    private bool IsRowDisplayed (int gridRow)
+    {
+        return (dataGridView.Rows.GetRowState(gridRow) & DataGridViewElementStates.Displayed) != 0;
+    }
+
     public void AddBookmarkOverlays ()
     {
         var firstLine = dataGridView.FirstDisplayedScrollingRowIndex;
-        if (firstLine < 0)
+        if (firstLine < 0 || _bookmarkProvider.Bookmarks.Count == 0)
         {
             return;
         }
@@ -7250,7 +7289,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         for (var i = firstLine; i < dataGridView.RowCount; ++i)
         {
-            if (!dataGridView.Rows[i].Displayed && i > dataGridView.FirstDisplayedScrollingRowIndex)
+            if (!IsRowDisplayed(i) && i > dataGridView.FirstDisplayedScrollingRowIndex)
             {
                 if (oversizeCount-- < 0)
                 {
@@ -7269,7 +7308,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                     overlay.Bookmark = bookmark;
 
                     Rectangle r;
-                    if (dataGridView.Rows[i].Displayed)
+                    if (IsRowDisplayed(i))
                     {
                         r = dataGridView.GetCellDisplayRectangle(0, i, false);
                     }
@@ -7334,7 +7373,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         else
         {
             gridView = dataGridView;
-            if (gridView.CurrentCellAddress.Y == -1)
+            if (CurrentLineNum < 0)
             {
                 return;
             }
@@ -7829,11 +7868,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         if (isCellMode)
         {
             //possible performance issue, see => https://docs.microsoft.com/en-us/dotnet/desktop/winforms/controls/best-practices-for-scaling-the-windows-forms-datagridview-control?view=netframeworkdesktop-4.8#using-the-selected-cells-rows-and-columns-collections-efficiently
-            dataGridView.SelectionMode = DataGridViewSelectionMode.CellSelect;
+            _visibleRows.SetSelectionMode(DataGridViewSelectionMode.CellSelect);
         }
         else
         {
-            dataGridView.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            _visibleRows.SetSelectionMode(DataGridViewSelectionMode.FullRowSelect);
         }
 
         _guiStateArgs.CellSelectMode = isCellMode;
@@ -7855,16 +7894,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         if (dataGridView.SelectionMode == DataGridViewSelectionMode.FullRowSelect)
         {
-            var lineNumList = new List<int>();
-            foreach (DataGridViewRow row in dataGridView.SelectedRows)
-            {
-                if (row.Index != -1)
-                {
-                    lineNumList.Add(RowToLine(row.Index));
-                }
-            }
-
-            lineNumList.Sort();
+            var lineNumList = _visibleRows.GetSelectedLines();
             // create dummy FilterPipe for connecting line numbers to original window
             // setting IsStopped to true prevents further filter processing
             var pipe = new FilterPipe(new FilterParams(), this)
@@ -7877,11 +7907,15 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
         else
         {
+            if (GetSelectedCells() is not { } data)
+            {
+                return;
+            }
+
             var fileName = Path.GetTempFileName();
             var fStream = new FileStream(fileName, FileMode.Append, FileAccess.Write, FileShare.Read);
             var writer = new StreamWriter(fStream, Encoding.Unicode);
 
-            var data = dataGridView.GetClipboardContent();
             var text = data.GetText(TextDataFormat.Text);
             writer.Write(text);
 
@@ -7946,6 +7980,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             font ??= Preferences.Font ?? new Font(FontFamily.GenericMonospace, 9f);
 
             NormalFont = font;
+            ClearCellFonts();
             BoldFont = new Font(NormalFont, FontStyle.Bold);
             MonospacedFont = new Font(FONT_COURIER_NEW, NormalFont.Size, FontStyle.Bold);
 
@@ -8084,7 +8119,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public ILogLineMemory GetCurrentLine ()
     {
-        return dataGridView.CurrentRow != null && dataGridView.CurrentRow.Index != -1
+        return CurrentLineNum >= 0
             ? _logFileReader.GetLogLineMemory(CurrentLineNum)
             : null;
     }
@@ -8106,7 +8141,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public ILogFileInfo GetCurrentFileInfo ()
     {
-        return dataGridView.CurrentRow != null && dataGridView.CurrentRow.Index != -1
+        return CurrentLineNum >= 0
             ? _logFileReader.GetLogFileInfoForLine(CurrentLineNum)
             : null;
     }

@@ -2309,6 +2309,9 @@ YY[YY] = 年
   <data name="LogWindow_UI_CheckBox_ShowHiddenLines" xml:space="preserve">
     <value>显示隐藏的行</value>
   </data>
+  <data name="LogWindow_UI_StatusLineError_CellSelectionTooLarge" xml:space="preserve">
+    <value>在这么大的文件中，只能选择彼此靠近的单元格。请关闭单元格选择以选择整行。</value>
+  </data>
   <data name="LogWindow_UI_StatusLineError_HideRulesFailed" xml:space="preserve">
     <value>无法应用隐藏规则，显示所有行：{0}</value>
   </data>

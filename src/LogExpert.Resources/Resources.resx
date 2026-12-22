@@ -2418,6 +2418,9 @@ Restart LogExpert to apply changes?</value>
   <data name="LogWindow_UI_CheckBox_ShowHiddenLines" xml:space="preserve">
     <value>Show hidden lines</value>
   </data>
+  <data name="LogWindow_UI_StatusLineError_CellSelectionTooLarge" xml:space="preserve">
+    <value>In a file this large, only cells that are close together can be selected. Turn off cell selection to select whole lines.</value>
+  </data>
   <data name="LogWindow_UI_StatusLineError_HideRulesFailed" xml:space="preserve">
     <value>Hide rules could not be applied, all lines are shown: {0}</value>
   </data>
