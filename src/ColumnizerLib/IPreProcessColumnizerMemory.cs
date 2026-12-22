@@ -50,6 +50,15 @@ public interface IPreProcessColumnizerMemory : IPreProcessColumnizer
     ///
     ReadOnlyMemory<char> PreProcessLine (ReadOnlyMemory<char> logLine, int lineNum, int realLineNum);
 
+    /// <summary>
+    /// True when the settings have changed since this instance got its first line, in a way that changes what
+    /// <see cref="PreProcessLine(ReadOnlyMemory{char}, int, int)"/> returns.
+    /// </summary>
+    /// <remarks>
+    /// LogExpert asks after the settings were changed and loaded with
+    /// <see cref="IColumnizerConfiguratorMemory.LoadConfig"/>. If it is true, the file is loaded again with a new instance.
+    /// </remarks>
+    bool IsReloadRequired => false;
+
     #endregion
 }
-
