@@ -422,7 +422,11 @@ internal sealed class MarkerBarController : IDisposable
                 return parser.Value.SplitLine(callback, line).ColumnValues;
             };
         });
-        return () => splitters.Value!;
+        return ValueOfThread(splitters);
+
+        // Static: captured above, the ThreadLocal would be reachable from its own values. Every thread that ever scanned would keep it,
+        // and with it the reader of a closed file. Without a reference it cleans up after itself.
+        static Func<T> ValueOfThread<T> (ThreadLocal<T> values) => () => values.Value!;
     }
 
     private async void OnTimerTick (object? sender, EventArgs eventArgs)

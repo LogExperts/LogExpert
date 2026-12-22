@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 
 using ColumnizerLib;
@@ -146,6 +147,32 @@ public sealed class MarkerBarControllerTests : IDisposable
         }
 
         Assert.That(condition(), Is.True, "Timed out waiting for the marker bar.");
+    }
+
+    // Each scanning thread keeps a line splitter, which knows the reader. Pool threads outlive the file.
+    [Test]
+    public void ReaderOfAClosedFile_IsReleasedByTheThreadsThatScannedIt ()
+    {
+        var reader = ScanAndClose();
+
+        for (var i = 0; i < 10 && reader.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(reader.IsAlive, Is.False);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private WeakReference ScanAndClose ()
+    {
+        var reader = ReaderOf(_ => "ERROR");
+        using var host = new FakeHost(reader);
+        var controller = Create(host);
+        UpdateUntil(controller, () => HasMarkers(controller.Bar, HIGHLIGHT_LANE));
+        Dispose();
+        return new WeakReference(reader);
     }
 
     private sealed class FakeHost (ILogfileReader reader) : IMarkerBarHost, IDisposable
