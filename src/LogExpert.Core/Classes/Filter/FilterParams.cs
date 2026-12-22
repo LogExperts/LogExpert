@@ -83,6 +83,10 @@ public class FilterParams : ICloneable
     [field: NonSerialized]
     public bool LastResult { get; set; }
 
+    // Whether the result for a line depends on the lines before it, so that they must be tested in order.
+    [JsonIgnore]
+    internal bool NeedsLinesInOrder => IsRangeSearch || (ColumnRestrict && EmptyColumnUsePrev);
+
     ///Returns RangeSearchText.ToUpperInvariant
     [JsonIgnore]
     internal string NormalizedRangeSearchText => RangeSearchText?.ToUpperInvariant();

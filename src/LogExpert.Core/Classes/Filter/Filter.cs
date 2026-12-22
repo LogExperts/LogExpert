@@ -59,7 +59,7 @@ internal class Filter
         {
             filterParams.Reset();
 
-            while ((count++ < maxCount || filterParams.IsInRange) && !cancellationToken.IsCancellationRequested)
+            while (count++ < maxCount && !cancellationToken.IsCancellationRequested)
             {
                 if (lineNum >= _callback.GetLineCount())
                 {

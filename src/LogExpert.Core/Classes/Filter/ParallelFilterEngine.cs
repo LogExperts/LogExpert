@@ -7,7 +7,8 @@ namespace LogExpert.Core.Classes.Filter;
 /// <summary>
 /// The multi-threaded Filter Engine: wraps <see cref="FilterStarter"/>'s chunk-and-merge machinery
 /// (the file is split into <c>ProcessorCount + 2</c> intervals, each filtered on its own worker with a
-/// cloned <see cref="FilterParams"/>, results merged sorted and deduplicated). Worker faults surface
+/// cloned <see cref="FilterParams"/>, results merged sorted and deduplicated). A filter whose result for a line depends on
+/// the lines before it goes to the <see cref="SerialFilterEngine"/>. Worker faults surface
 /// as <see cref="FilterRunOutcome.Failed"/> — never as a rethrow — and cancellation is forwarded to
 /// the workers through the token. See <see cref="IFilterEngine"/> for the shared contract.
 /// </summary>
@@ -39,6 +40,11 @@ public class ParallelFilterEngine : IFilterEngine
         // again per thread, but their source must already be private to this run).
         var snapshot = filterParams.CloneWithCurrentColumnizer();
         snapshot.Reset();
+
+        if (snapshot.NeedsLinesInOrder)
+        {
+            return new SerialFilterEngine().Run(snapshot, callback, cancellationToken, progress);
+        }
 
         // Snapshot: lines appended during the run belong to the tail path.
         var lineCount = callback.GetLineCount();
