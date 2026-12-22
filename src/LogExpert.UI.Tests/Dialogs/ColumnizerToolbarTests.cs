@@ -330,6 +330,202 @@ public sealed class ColumnizerToolbarTests : IDisposable
         Assert.That(log.CurrentColumnizer.GetTimeOffset(), Is.EqualTo(1_000));
     }
 
+    [Test]
+    public void AutoPick_FindsTheColumnizerAndItsColumns ()
+    {
+        _settings.Preferences.AutoPick = true;
+        string[] fileNames = [_firstFile, _secondFile, CreateFile("third.log"), CreateFile("fourth.log")];
+        for (var i = 0; i < fileNames.Length; i++)
+        {
+            var fields = string.Concat(Enumerable.Range(0, i + 2).Select(field => $"[field{field}]"));
+            File.WriteAllLines(fileNames[i], Enumerable.Range(0, 100).Select(line => $"2022-03-21 11:34:34.505{fields}Message {line}"));
+        }
+
+        Open([.. fileNames]); // the window sorts the array it gets
+
+        // Date, time and message, and a column for each field in brackets.
+        Assert.That(fileNames.Select(fileName => Windows().Single(log => log.FileName == fileName).CurrentColumnizer), Is.All.TypeOf<SquareBracketColumnizer>());
+        Assert.That(fileNames.Select(fileName => Windows().Single(log => log.FileName == fileName).CurrentColumnizer.GetColumnCount()), Is.EqualTo(new[] { 5, 6, 7, 8 }));
+    }
+
+    // It has hidden or changed lines, so the loaded lines can look like another format.
+    [Test]
+    public void AutoPick_KeepsAColumnizerThatChangesTheLoadedLines ()
+    {
+        _settings.Preferences.AutoPick = true;
+
+        Open(CreateFile(ReloadingColumnizer.FOUND_BY_NAME));
+
+        var log = _window!.CurrentLogWindow;
+        Assert.That(log.CurrentColumnizer, Is.TypeOf<ReloadingColumnizer>());
+
+        log.Reload();
+        PumpUntil(() => !log.IsLoading && Button.Enabled);
+        Assert.That(log.CurrentColumnizer, Is.TypeOf<ReloadingColumnizer>());
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ChangedSettings_ReloadTheFile_OnlyIfTheLinesChange (bool isReloadRequired)
+    {
+        Open(CreateFile(ReloadingColumnizer.BEST_FOR));
+        var log = _window!.CurrentLogWindow;
+        ((ReloadingColumnizer)log.CurrentColumnizer).IsReloadRequired = isReloadRequired;
+
+        log.ColumnizerConfigChanged();
+
+        Assert.That(log.IsLoading, Is.EqualTo(isReloadRequired));
+        ((ReloadingColumnizer)log.CurrentColumnizer).IsReloadRequired = false;
+        PumpUntil(() => !log.IsLoading && Button.Enabled);
+    }
+
+    // Without a message loop in between, the loaded file cannot restore its saved state before the second step.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SavedStateOfAFile_SurvivesAReloadOrACloseWhileItLoads (bool isClosed)
+    {
+        _settings.Preferences.SaveSessions = true;
+        _settings.Preferences.SaveLocation = SessionSaveLocation.SameDir;
+        Open(_firstFile);
+        var log = _window!.CurrentLogWindow;
+        log.FollowTailChanged(false, false);
+        log.ToggleBookmark(10);
+        log.GotoLine(50);
+        log.ChangeEncoding(System.Text.Encoding.Latin1); // reloads the file
+        PumpUntilBookmarksAreRestored(log);
+        log.Reload();
+
+        if (isClosed)
+        {
+            _window.LogExpertProxy = null;
+            _window.Close();
+            _window.Dispose();
+            Open(_firstFile);
+            log = _window.CurrentLogWindow;
+        }
+        else
+        {
+            log.Reload();
+            PumpUntilBookmarksAreRestored(log);
+        }
+
+        PumpUntil(() => log.WhenLineVisibilityIdle().IsCompleted && log.CurrentLineNum == 50);
+        var state = log.GatherSessionSnapshot();
+        _settings.Preferences.SaveSessions = false;
+        Assert.That(state.BookmarkList.Keys, Is.EqualTo(new[] { 10 }));
+        Assert.That(state.Encoding, Is.EqualTo(System.Text.Encoding.Latin1));
+    }
+
+    [Test]
+    public void EncodingChangedWhileAFileLoads_IsUsed_AndTheSavedStateSurvives ()
+    {
+        _settings.Preferences.SaveSessions = true;
+        _settings.Preferences.SaveLocation = SessionSaveLocation.SameDir;
+        Open(_firstFile);
+        var log = _window!.CurrentLogWindow;
+        log.ToggleBookmark(10);
+        log.Reload();
+
+        log.ChangeEncoding(System.Text.Encoding.Latin1);
+        PumpUntilBookmarksAreRestored(log);
+
+        var state = log.GatherSessionSnapshot();
+        _settings.Preferences.SaveSessions = false;
+        Assert.That(state.Encoding, Is.EqualTo(System.Text.Encoding.Latin1));
+        Assert.That(state.BookmarkList.Keys, Is.EqualTo(new[] { 10 }));
+    }
+
+    [Test]
+    public void ReloadWhileTheLastOneFinishes_KeepsTheSavedState ()
+    {
+        _settings.Preferences.SaveSessions = true;
+        _settings.Preferences.SaveLocation = SessionSaveLocation.SameDir;
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 300_000).Select(line => $"INFO line {line}"));
+        Open(_firstFile);
+        var log = _window!.CurrentLogWindow;
+        log.ToggleBookmark(10);
+        var isReloadedAgain = false;
+        var isLoadingAgain = false;
+        log.GuiStateUpdate += (_, _) =>
+        {
+            isLoadingAgain |= isReloadedAgain && log.IsLoading;
+            if (!log.IsLoading && !isReloadedAgain)
+            {
+                // Runs after the lines are there, but before the saved state is restored.
+                isReloadedAgain = true;
+                _ = log.BeginInvoke(log.Reload);
+            }
+        };
+
+        log.Reload();
+        PumpUntil(() => isLoadingAgain);
+        PumpUntilBookmarksAreRestored(log);
+
+        var state = log.GatherSessionSnapshot();
+        _settings.Preferences.SaveSessions = false;
+        Assert.That(state.BookmarkList.Keys, Is.EqualTo(new[] { 10 }));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StateOfADeletedFile_ComesBackWithTheFile (bool isClosedBefore)
+    {
+        _settings.Preferences.SaveSessions = true;
+        _settings.Preferences.SaveLocation = SessionSaveLocation.SameDir;
+        _settings.Preferences.AutoPick = true;
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 100).Select(line => $"2022-03-21 11:34:34.505[one][two][three][four][five][six]Message {line}"));
+        Open(_firstFile);
+        var log = _window!.CurrentLogWindow;
+        log.ToggleBookmark(10);
+        log.Text = "My tab";
+        var isDead = false;
+        log.FileNotFound += (_, _) => isDead = true;
+        var content = File.ReadAllBytes(_firstFile);
+        File.Delete(_firstFile);
+        PumpUntil(() => isDead);
+
+        if (isClosedBefore)
+        {
+            _window.LogExpertProxy = null;
+            _window.Close();
+            _window.Dispose();
+        }
+
+        File.WriteAllBytes(_firstFile, content);
+        if (isClosedBefore)
+        {
+            Open(_firstFile);
+            log = _window.CurrentLogWindow;
+        }
+
+        PumpUntilBookmarksAreRestored(log);
+        var state = log.GatherSessionSnapshot();
+        _settings.Preferences.SaveSessions = false;
+        Assert.That(state.BookmarkList.Keys, Is.EqualTo(new[] { 10 }));
+        Assert.That(state.TabName, Is.EqualTo("My tab"));
+        Assert.That(state.Columnizer, Is.TypeOf<SquareBracketColumnizer>());
+        if (!isClosedBefore)
+        {
+            Assert.That(state.Columnizer.GetColumnCount(), Is.EqualTo(9), "the detected columns");
+        }
+    }
+
+    // It would fix the columnizer before AutoPick has seen a line.
+    [Test]
+    public void FileClosedDuringItsFirstLoad_SavesNoState ()
+    {
+        Open(_firstFile);
+        var log = _window!.CurrentLogWindow;
+        log.Reload();
+        _settings.Preferences.SaveSessions = true;
+        _settings.Preferences.SaveLocation = SessionSaveLocation.SameDir;
+
+        log.Close(true);
+
+        _settings.Preferences.SaveSessions = false;
+        Assert.That(Directory.GetFiles(_directory, "*.lxp"), Is.Empty);
+    }
+
     // The CSV columnizer keeps the column names of the file it has loaded.
     [Test]
     public void AutomaticallyFoundColumnizer_IsNotSharedBetweenFiles ()
@@ -467,6 +663,11 @@ public sealed class ColumnizerToolbarTests : IDisposable
         PumpUntil(() => Button.Text == name);
     }
 
+    private void PumpUntilBookmarksAreRestored (LogWindow log)
+    {
+        PumpUntil(() => !log.IsLoading && log.GatherSessionSnapshot().BookmarkList.Count > 0);
+    }
+
     private void OnUiException (object sender, ThreadExceptionEventArgs eventArgs)
     {
         _uiException = eventArgs.Exception;
@@ -525,6 +726,7 @@ public sealed class ColumnizerToolbarTests : IDisposable
     {
         public const string NAME = "Reloading";
         public const string BEST_FOR = "reloading.log";
+        public const string FOUND_BY_NAME = "byname.log";
 
         string ILogLineMemoryColumnizer.GetName () => NAME;
 
@@ -532,8 +734,15 @@ public sealed class ColumnizerToolbarTests : IDisposable
 
         Priority IColumnizerPriorityMemory.GetPriority (string fileName, IEnumerable<ILogLineMemory> samples)
         {
-            return Path.GetFileName(fileName) == BEST_FOR ? Priority.PerfectlySupport : Priority.NotSupport;
+            return Path.GetFileName(fileName) switch
+            {
+                BEST_FOR => Priority.PerfectlySupport,
+                FOUND_BY_NAME => Priority.CanSupport,
+                _ => Priority.NotSupport
+            };
         }
+
+        public bool IsReloadRequired { get; set; }
 
         public string PreProcessLine (string logLine, int lineNum, int realLineNum) => logLine;
 

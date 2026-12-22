@@ -138,6 +138,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private ILogLineMemoryColumnizer _forcedColumnizer;
     private ILogLineMemoryColumnizer _forcedColumnizerForLoading;
 
+    private bool _isAutoPickPending;
     private bool _isDeadFile;
     private bool _isErrorShowing;
     private bool _isLoadError;
@@ -798,8 +799,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     private delegate void ActionPluginExecuteFx (string keyword, string param, ILogExpertCallbackMemory callback, ILogLineMemoryColumnizer columnizer);
 
-    private delegate void PositionAfterReloadFx (ReloadMemento reloadMemento);
-
     private delegate void AutoResizeColumnsFx (BufferedDataGridView gridView);
 
     private delegate bool BoolReturnDelegate ();
@@ -983,40 +982,59 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         //Thread.CurrentThread.Name = "FinishedLoading event thread";
         //_logger.Info($"Finished loading.");
-        _isLoading = false;
+        if (isReplaced())
+        {
+            return;
+        }
+
         _isDeadFile = false;
         if (!_waitingForClose)
         {
-            _ = Invoke(new MethodInvoker(LoadingFinished));
-            _ = Invoke(new MethodInvoker(LoadPersistenceData));
-            _ = Invoke(new MethodInvoker(SetGuiAfterLoading));
+            invokeUnlessReplaced(LoadingFinished);
+            invokeUnlessReplaced(LoadPersistenceData);
+            invokeUnlessReplaced(SetGuiAfterLoading);
+            if (isReplaced())
+            {
+                return;
+            }
+
             _ = _loadingFinishedEvent.Set();
             _timeSpreadCalc.SetLineCount(_logFileReader.LineCount);
 
             if (_reloadMemento != null)
             {
-                _ = Invoke(new PositionAfterReloadFx(PositionAfterReload), _reloadMemento);
+                invokeUnlessReplaced(() => PositionAfterReload(_reloadMemento));
             }
 
             if (filterTailCheckBox.Checked)
             {
                 //_logger.Info("Refreshing filter view because of reload.");
-                _ = Invoke(new MethodInvoker(FilterSearch)); // call on proper thread
+                invokeUnlessReplaced(FilterSearch); // call on proper thread
             }
 
             HandleChangedFilterList();
 
-            _ = Invoke(new MethodInvoker(RunHighlightBookmarkScan));
-            Invoke(() =>
+            invokeUnlessReplaced(RunHighlightBookmarkScan);
+            invokeUnlessReplaced(() =>
             {
                 _markerController.InvalidateCriteria(MarkerScanSource.All);
                 _isLoadComplete = true;
+                _reloadMemento = null;
                 UpdateLineNavigationReadiness();
             });
             _ = _externaLoadingFinishedEvent.Set();
         }
 
-        _reloadMemento = null;
+        // A reload can start while this handler waits for the UI thread. The rest belongs to the new reader then.
+        bool isReplaced () => !ReferenceEquals(sender, _logFileReader);
+
+        void invokeUnlessReplaced (Action step) => Invoke(() =>
+        {
+            if (!isReplaced())
+            {
+                step();
+            }
+        });
     }
 
     [SupportedOSPlatform("windows")]
@@ -3014,7 +3032,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             ToggleHighlightPanel(snapshot.FilterSaveListVisible);
             ShowAdvancedFilterPanel(snapshot.FilterAdvanced);
 
-            if (_reloadMemento == null)
+            // A reload keeps the columnizer in use, with the columns it has detected.
+            if (_forcedColumnizerForLoading == null)
             {
                 PreSelectColumnizerByName(snapshot.Columnizer?.GetName());
             }
@@ -3075,6 +3094,9 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             return;
         }
 
+        var snapshot = _sessionSnapshot;
+        _sessionSnapshot = null;
+
         if (!Preferences.SaveSessions && !ForcePersistenceLoading && ForcedPersistenceFileName == null)
         {
             SetDefaultsFromPrefs();
@@ -3091,8 +3113,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         try
         {
-            var snapshot = _sessionSnapshot;
-
             if (snapshot == null)
             {
                 _logger.Info($"No persistence data for {FileName} found.");
@@ -3261,6 +3281,13 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void LogfileDead ()
     {
+        if (_isLoadComplete)
+        {
+            // Restored when the file is back, and saved if the window is closed before.
+            _filterParams.IsFilterTail = filterTailCheckBox.Checked;
+            _sessionSnapshot = GatherSessionSnapshot();
+        }
+
         _markerController.Clear();
         CancelPendingLineNavigation();
         _isDeadFile = true;
@@ -3317,21 +3344,25 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             {
                 columnizer = _forcedColumnizerForLoading;
                 _forcedColumnizerForLoading = null;
+
+                if (_isAutoPickPending)
+                {
+                    _isAutoPickPending = false;
+                    var found = ColumnizerPicker.FindNewMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers, ConfigManager.ActiveConfigDir);
+                    columnizer = found.GetType() == columnizer.GetType() ? columnizer : found;
+                }
             }
             else
             {
                 columnizer = FindColumnizer();
                 if (columnizer != null)
                 {
-                    if (_reloadMemento == null)
-                    {
-                        columnizer = ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
-                    }
+                    columnizer = ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
                 }
                 else
                 {
                     // Default Columnizers
-                    columnizer = ColumnizerPicker.CloneMemoryColumnizer(ColumnizerPicker.FindMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers), ConfigManager.ActiveConfigDir);
+                    columnizer = ColumnizerPicker.FindNewMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers, ConfigManager.ActiveConfigDir);
                 }
             }
 
@@ -3395,7 +3426,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 LoadFile(FileName, EncodingOptions);
 
                 ClearBookmarkList();
-                SavePersistenceData(false);
+                _ = SaveState(false, keepsUnrestoredState: false);
 
                 //if (this.filterTailCheckBox.Checked)
                 //{
@@ -6189,10 +6220,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                     var columnizer = FindColumnizer();
                     if (columnizer != null)
                     {
-                        if (_reloadMemento == null)
-                        {
-                            columnizer = ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
-                        }
+                        columnizer = ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
+                    }
+                    else if (ChangesLoadedLines(CurrentColumnizer))
+                    {
+                        columnizer = CurrentColumnizer;
                     }
                     else
                     {
@@ -6214,10 +6246,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 var maskColumnizer = _logWindowCoordinator.TryGetMaskColumnizer(shortName);
                 if (maskColumnizer != null)
                 {
-                    if (_reloadMemento == null)
-                    {
-                        maskColumnizer = ColumnizerPicker.CloneMemoryColumnizer(maskColumnizer, ConfigManager.ActiveConfigDir);
-                    }
+                    maskColumnizer = ColumnizerPicker.CloneMemoryColumnizer(maskColumnizer, ConfigManager.ActiveConfigDir);
 
                     PreSelectColumnizer(maskColumnizer);
                 }
@@ -6262,23 +6291,17 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
             RegisterLogFileReaderEvents();
             //_logger.Info($"Loading logfile: {fileName}");
+
+            // SetGuiAfterLoading picks it, because the lines have to be loaded.
+            _isAutoPickPending = isUsingDefaultColumnizer && Preferences.AutoPick && !ChangesLoadedLines(CurrentColumnizer);
             _logFileReader.StartMonitoring();
-
-            if (isUsingDefaultColumnizer)
-            {
-                if (Preferences.AutoPick)
-                {
-                    var newColumnizer = ColumnizerPicker.FindBetterMemoryColumnizer(FileName, _logFileReader, CurrentColumnizer, _pluginRegistry.RegisteredColumnizers);
-
-                    if (newColumnizer != null)
-                    {
-                        //_logger.Debug($"Picked new columnizer {newColumnizer.GetName()}");
-
-                        PreSelectColumnizer(ColumnizerPicker.CloneFoundMemoryColumnizer(newColumnizer, ConfigManager.ActiveConfigDir));
-                    }
-                }
-            }
         }
+    }
+
+    // The lines it has loaded can look like another format, so the search for a columnizer must not see them.
+    private static bool ChangesLoadedLines (ILogLineMemoryColumnizer columnizer)
+    {
+        return columnizer is IPreProcessColumnizerMemory or ILogLineMemoryXmlColumnizer;
     }
 
     public void LoadFilesAsMulti (string[] fileNames, EncodingOptions encodingOptions)
@@ -6326,6 +6349,14 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     //TODO move to Persister class
     public string SavePersistenceDataAndReturnFileName (bool force)
     {
+        // Without a finished load and a saved state there is nothing to save.
+        return !force && !_isLoadComplete && _sessionSnapshot == null
+            ? null
+            : SaveState(force, keepsUnrestoredState: true);
+    }
+
+    private string SaveState (bool force, bool keepsUnrestoredState)
+    {
         if (!force)
         {
             if (!Preferences.SaveSessions)
@@ -6346,7 +6377,13 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             // which is what copies _filterParams into the snapshot.
             _filterParams.IsFilterTail = filterTailCheckBox.Checked;
 
-            var persistenceData = SessionFileComposer.Compose(GatherSessionSnapshot());
+            var snapshot = GatherSessionSnapshot();
+            if (keepsUnrestoredState && _sessionSnapshot != null)
+            {
+                CopyUnrestoredState(_sessionSnapshot, snapshot);
+            }
+
+            var persistenceData = SessionFileComposer.Compose(snapshot);
 
             return ForcedPersistenceFileName == null
                 ? Persister.SavePersistenceData(FileName, persistenceData, Preferences, ConfigManager.ActiveSessionDir)
@@ -6362,6 +6399,24 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
 
         return null;
+    }
+
+    // What LoadPersistenceData restores after the load. The window doesn't have it before.
+    private void CopyUnrestoredState (SessionSnapshot source, SessionSnapshot target)
+    {
+        target.BookmarkList = source.BookmarkList;
+        target.RowHeightList = source.RowHeightList;
+        target.CurrentLine = source.CurrentLine;
+        target.FirstDisplayedLine = source.FirstDisplayedLine;
+        target.FollowTail = source.FollowTail;
+        target.LineCount = source.LineCount;
+        target.Encoding = EncodingOptions?.Encoding ?? source.Encoding; // the reader doesn't know it before the file is read
+
+        if (Preferences.SaveFilters)
+        {
+            target.FilterParams = source.FilterParams;
+            target.FilterTabs = source.FilterTabs;
+        }
     }
 
     public void SavePersistenceData (bool force)
@@ -6543,14 +6598,13 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         if (columnizer == null)
         {
-            var found = ColumnizerPicker.FindMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers);
-            columnizer = ColumnizerPicker.CloneFoundMemoryColumnizer(found, ConfigManager.ActiveConfigDir);
+            columnizer = ColumnizerPicker.FindNewMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers, ConfigManager.ActiveConfigDir);
+        }
 
-            // A reload keeps the time shift.
-            if (columnizer.GetType() == CurrentColumnizer.GetType() && columnizer.IsTimeshiftImplemented())
-            {
-                columnizer.SetTimeOffset(CurrentColumnizer.GetTimeOffset());
-            }
+        // A reload keeps the time shift.
+        if (columnizer.GetType() == CurrentColumnizer.GetType() && columnizer.IsTimeshiftImplemented())
+        {
+            columnizer.SetTimeOffset(CurrentColumnizer.GetTimeOffset());
         }
 
         CurrentColumnizer = _forcedColumnizerForLoading = columnizer;
@@ -6564,6 +6618,14 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public void ColumnizerConfigChanged ()
     {
+        if (CurrentColumnizer is IPreProcessColumnizerMemory { IsReloadRequired: true })
+        {
+            PreSelectColumnizer(ColumnizerPicker.CloneMemoryColumnizer(CurrentColumnizer, ConfigManager.ActiveConfigDir));
+            _forcedColumnizer = CurrentColumnizer;
+            Reload();
+            return;
+        }
+
         SetColumnizerInternal(CurrentColumnizer);
     }
 
@@ -7984,11 +8046,15 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         CancelPendingLineNavigation();
         SavePersistenceData(false);
 
-        _reloadMemento = new ReloadMemento
+        // While the last load isn't finished, the position is still in its memento or in the saved state.
+        if (_sessionSnapshot == null)
         {
-            CurrentLine = CurrentLineNum,
-            FirstDisplayedLine = RowToLine(dataGridView.FirstDisplayedScrollingRowIndex)
-        };
+            _reloadMemento ??= new ReloadMemento
+            {
+                CurrentLine = CurrentLineNum,
+                FirstDisplayedLine = RowToLine(dataGridView.FirstDisplayedScrollingRowIndex)
+            };
+        }
 
         _forcedColumnizerForLoading = CurrentColumnizer;
 

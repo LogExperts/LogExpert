@@ -108,7 +108,8 @@ bare "snapshot" when the distinction between **Marker Snapshot**,
   the Session File exists.
 - **Session Snapshot** (`SessionSnapshot`) — A neutral, UI-free capture of
   one Log Window's persistable state. Gathered by the Log Window when a
-  Session File is saved and applied back in two phases when one is loaded
+  Session File is saved (post-load state that isn't restored yet is taken
+  from the loaded snapshot) and applied back in two phases when one is loaded
   (pre-load: options like encoding, multi-file, columnizer, panel layout;
   post-load: content-dependent state like bookmarks, scroll position,
   filters). Recursive: carries a child snapshot per filter-pipe tab.
@@ -378,10 +379,11 @@ layer).
   "Persistence" wording for backward compatibility of serialized settings;
   the user-facing concept is **Session File**.)
 - **AutoPick** (`Preferences.AutoPick`) — When on, runs
-  `ColumnizerPicker.FindBetterMemoryColumnizer` against the loaded file
-  content to auto-detect a columnizer. Fires only when the Columnizer
+  `ColumnizerPicker.FindNewMemoryColumnizer` against the file content once
+  it is loaded, to auto-detect a columnizer. Fires only when the Columnizer
   Selection Priority chain above produced no result — never overrides
-  an explicit Mask, History, or Session File hit.
+  an explicit Mask, History, or Session File hit, nor a columnizer found by
+  the file name that changes the loaded lines (CSV, Log4j XML).
 
 *Avoid*: "file mask" alone (ambiguous between glob and regex — say
 **Glob Mask** or **Regex Mask**), "mask priority" (use **Columnizer
