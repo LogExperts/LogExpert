@@ -101,7 +101,7 @@ public class LogBufferCharBlockTests
 
     [Test]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1303:Do not pass literals as localized parameters", Justification = "Unit Tests")]
-    public void ClearLines_ReturnsAttachedCharBlocks ()
+    public void BeginReload_ReturnsAttachedCharBlocks ()
     {
         var buffer = new LogBuffer(_mockFileInfo.Object, 10);
         var block = ArrayPool<char>.Shared.Rent(128);
@@ -109,11 +109,12 @@ public class LogBufferCharBlockTests
 
         buffer.AddLine(new LogLine("test".AsMemory(), 0), 0);
 
-        buffer.ClearLines();
+        buffer.BeginReload();
 
-        Assert.That(buffer.LineCount, Is.EqualTo(0));
+        Assert.That(buffer.CharBlockCapacity, Is.Zero);
+        Assert.That(buffer.LineCount, Is.EqualTo(1), "Lookups read the line count while the buffer is reloaded");
 
-        // Attach new blocks after clear
+        // Attach new blocks after the reload started
         var newBlock = ArrayPool<char>.Shared.Rent(128);
         buffer.AttachCharBlocks([newBlock]);
         buffer.EvictContent();

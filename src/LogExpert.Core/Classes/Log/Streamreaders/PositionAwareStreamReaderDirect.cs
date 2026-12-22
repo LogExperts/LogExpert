@@ -52,6 +52,9 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
 
     private readonly List<char[]> _completedBlocks = [];
 
+    // Bytes requested per read; more pays off when several readers scan a large file.
+    internal int ReadSize { get; init; } = BYTE_BUFFER_SIZE;
+
     public override bool IsDisposed { get; protected set; }
 
     #endregion
@@ -200,7 +203,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
         }
 
         _initialized = true;
-        _byteBuffer ??= ArrayPool<byte>.Shared.Rent(BYTE_BUFFER_SIZE);
+        _byteBuffer ??= ArrayPool<byte>.Shared.Rent(ReadSize);
 
         if (_unitSize == 0)
         {

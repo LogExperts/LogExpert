@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 
+using ColumnizerLib;
+
 using LogExpert.Core.Entities;
 using LogExpert.Core.Interfaces;
 
@@ -15,6 +17,10 @@ public static class LogSearcher
 {
     /// <summary>Lines scanned between two progress reports.</summary>
     private const int PROGRESS_REPORT_MODULO = 1000;
+
+    // A hit close to the start needs no threads; after that, one parallel scan at a time covers this many lines.
+    private const int LINE_BY_LINE_COUNT = 1000;
+    private const int PARALLEL_SCAN_COUNT = 200_000;
 
     /// <summary>
     /// Resolves the effective direction of a search from the forward / find-next / Shift+F3 flags.
@@ -72,8 +78,21 @@ public static class LogSearcher
             }
         }
 
+        LineEvaluator<int> CreateEvaluator ()
+        {
+            // Threads that share a Regex slow each other down.
+            var threadRegex = regex == null ? null : new Regex(search.SearchText, regex.Options);
+            return (int number, ILogLineMemory? line, out int result) =>
+            {
+                result = number;
+                var text = line == null ? throw new IOException() : line.FullLine.Span;
+                return threadRegex?.IsMatch(text) ?? text.Contains(search.SearchText, comparison);
+            };
+        }
+
         var hasWrapped = false;
         var linesScanned = 0;
+        var linesUntilParallelScan = LINE_BY_LINE_COUNT;
 
         while (true)
         {
@@ -90,7 +109,52 @@ public static class LogSearcher
                 progress?.Report(new SearchProgress(0, isForward ? SearchWrap.ToStart : SearchWrap.ToEnd));
             }
 
-            var line = reader.GetLogLineMemory(lineNum);
+            if (linesUntilParallelScan <= 0 && reader is IParallelLineScanner scanner)
+            {
+                var (start, end) = isForward
+                    ? (lineNum, Math.Min(lineNum + PARALLEL_SCAN_COUNT, reader.LineCount))
+                    : (Math.Max(0, lineNum + 1 - PARALLEL_SCAN_COUNT), lineNum + 1);
+                LineScanResult<int>? scan;
+                try
+                {
+                    scan = scanner.ScanLines(start, end, CreateEvaluator, null, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return new SearchResult(SearchOutcome.Cancelled, -1, hasWrapped);
+                }
+
+                if (scan != null && (scan.Error == null || isForward))
+                {
+                    if (scan.Results.Count > 0)
+                    {
+                        return new SearchResult(SearchOutcome.Found, scan.Results[isForward ? 0 : ^1], hasWrapped);
+                    }
+
+                    lineNum = isForward ? scan.EndLine : start - 1;
+                    linesScanned += scan.EndLine - start;
+                    progress?.Report(new SearchProgress(linesScanned, SearchWrap.None));
+                }
+
+                if (scan is { Error: null })
+                {
+                    continue;
+                }
+
+                // Refused or failed: search this range line by line, which stops at a line that can't be read.
+                linesUntilParallelScan = end - start;
+            }
+
+            ILogLineMemory? line;
+            try
+            {
+                line = reader.GetLogLineMemory(lineNum);
+            }
+            catch (IOException)
+            {
+                line = null;
+            }
+
             if (line == null)
             {
                 return new SearchResult(SearchOutcome.NotFound, -1, hasWrapped);
@@ -114,6 +178,7 @@ public static class LogSearcher
                 return new SearchResult(SearchOutcome.Cancelled, -1, hasWrapped);
             }
 
+            linesUntilParallelScan--;
             if (++linesScanned % PROGRESS_REPORT_MODULO == 0)
             {
                 progress?.Report(new SearchProgress(linesScanned, SearchWrap.None));

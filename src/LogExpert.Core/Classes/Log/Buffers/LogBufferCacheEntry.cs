@@ -13,6 +13,14 @@ public class LogBufferCacheEntry
         Touch();
     }
 
+    internal LogBufferCacheEntry (bool isUnused)
+    {
+        if (!isUnused)
+        {
+            Touch();
+        }
+    }
+
     #endregion
 
     #region Properties

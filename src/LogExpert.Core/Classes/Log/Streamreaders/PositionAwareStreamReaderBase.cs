@@ -94,6 +94,9 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
 
     protected int MaximumLineLength { get; }
 
+    // Bytes of the byte order mark, which Position does not count.
+    internal int PreambleLength => _preambleLength;
+
     #endregion
 
     #region Public methods

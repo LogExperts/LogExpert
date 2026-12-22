@@ -2629,7 +2629,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         _lineVisibility = new LineVisibilityTracker(
             line => _logFileReader?.GetLogLineMemory(line),
-            (first, last) => (_logFileReader as IBufferPinning)?.PinRange(first, last));
+            (first, last) => (_logFileReader as IBufferPinning)?.PinRange(first, last),
+            () => _logFileReader);
         _lineVisibility.Changed += OnLineVisibilityChanged;
         _lineVisibility.ScanProgress += OnLineVisibilityScanProgress;
         _visibleRows = new VisibleRows(dataGridView, _lineVisibility, this);
@@ -7494,7 +7495,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         {
             try
             {
-                var bookmarks = HighlightBookmarkScanner.Scan(lineCount, _logFileReader.GetLogLineMemory, entries, fileName, PROGRESS_BAR_MODULO, progress, cts.Token);
+                var bookmarks = HighlightBookmarkScanner.Scan(lineCount, _logFileReader.GetLogLineMemory, entries, fileName, PROGRESS_BAR_MODULO, progress, cts.Token, _logFileReader);
 
                 // Marshal bookmark additions to UI thread
                 if (!cts.Token.IsCancellationRequested && IsHandleCreated && !IsDisposed)
@@ -7521,6 +7522,19 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                         _progressEventArgs.Visible = false;
                         SendProgressBarUpdate();
                         StatusLineText(string.Empty);
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Highlight bookmark scan failed");
+                if (IsHandleCreated && !IsDisposed)
+                {
+                    _ = BeginInvoke(() =>
+                    {
+                        _progressEventArgs.Visible = false;
+                        SendProgressBarUpdate();
+                        StatusLineError(ex.Message);
                     });
                 }
             }

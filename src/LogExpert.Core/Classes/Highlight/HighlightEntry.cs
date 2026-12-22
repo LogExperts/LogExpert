@@ -15,6 +15,8 @@ public class HighlightEntry () : ICloneable
 
     [NonSerialized] private Regex _regex = null;
 
+    [NonSerialized] private bool _hasOwnRegex;
+
     private string _searchText = string.Empty;
 
     #endregion Fields
@@ -56,10 +58,10 @@ public class HighlightEntry () : ICloneable
         get
         {
             _regex ??= IsRegex
-                    ? RegexHelper.GetOrCreateCached(SearchText, (IsCaseSensitive
+                    ? GetRegex(SearchText, (IsCaseSensitive
                         ? RegexOptions.None
                         : RegexOptions.IgnoreCase) | (UseCompiledRegex ? RegexOptions.Compiled : RegexOptions.None))
-                    : RegexHelper.GetOrCreateCached(Regex.Escape(SearchText),
+                    : GetRegex(Regex.Escape(SearchText),
                                 IsCaseSensitive
                                 ? RegexOptions.None
                                 : RegexOptions.IgnoreCase);
@@ -133,6 +135,21 @@ public class HighlightEntry () : ICloneable
         };
 
         return highLightEntry;
+    }
+
+    // A copy for one of several scanning threads. Threads that share a Regex compete for its cached matcher, which made
+    // parallel scans about three times slower.
+    internal HighlightEntry CloneForThread ()
+    {
+        var clone = (HighlightEntry)Clone();
+        clone.UseCompiledRegex = UseCompiledRegex;
+        clone._hasOwnRegex = true;
+        return clone;
+    }
+
+    private Regex GetRegex (string pattern, RegexOptions options)
+    {
+        return _hasOwnRegex ? RegexHelper.CreateSafeRegex(pattern, options) : RegexHelper.GetOrCreateCached(pattern, options);
     }
 
     #endregion Properties

@@ -15,7 +15,7 @@ using NLog;
 
 namespace LogExpert.Core.Classes.Log;
 
-public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogfileReaderConfiguration, IBufferPinning, ILogfileReaderDiagnostics
+public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogfileReaderConfiguration, IBufferPinning, IParallelLineScanner, ILogfileReaderDiagnostics
 {
     #region Fields
 
@@ -36,6 +36,12 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
     private readonly ILoadProgressReporter _progressReporter;
 
     private const int WAIT_TIME = 1000;
+    private const long INDEXED_LOAD_THRESHOLD = 16 * 1024 * 1024;
+    private const int SCAN_READ_SIZE = 256 * 1024;
+    private const int READ_AHEAD_BUFFERS = 64;
+    private const int READ_AHEAD_BUFFERS_PER_STREAM = 8;
+    private const long READ_AHEAD_BYTES = 32 * 1024 * 1024;
+    private const int MIN_PARALLEL_SCAN_LINES = 4096;
 
     private bool _contentDeleted;
 
@@ -282,6 +288,11 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
         }
     }
 
+    // Local files from this size on are loaded as a line index only. Smaller ones fit in the buffer cache and stay in memory.
+    internal long IndexedLoadThreshold { get; init; } = INDEXED_LOAD_THRESHOLD;
+
+    internal int IndexBlockSize { get; init; } = LineIndexer.DEFAULT_BLOCK_SIZE;
+
     #endregion
 
     #region Public methods
@@ -525,7 +536,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
     //TODO Make Task Based
     public ILogLineMemory GetLogLineMemory (int lineNum)
     {
-        return GetLogLineMemoryInternal(lineNum).Result;
+        return GetLogLineMemoryInternal(lineNum, readAhead: true).Result;
     }
 
     /// <summary>
@@ -567,7 +578,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
             else
             {
                 // Slow path: buffer disposed or not found — use Task.Run with timeout
-                var task = Task.Run(() => GetLogLineMemoryInternal(lineNum).AsTask());
+                var task = Task.Run(() => TryGetLogLineMemory(lineNum));
                 if (task.Wait(WAIT_TIME))
                 {
                     result = await task.ConfigureAwait(false);
@@ -586,12 +597,25 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
             if (!_isFailModeCheckCallPending)
             {
                 _isFailModeCheckCallPending = true;
-                var logLine = await GetLogLineMemoryInternal(lineNum).ConfigureAwait(true);
+                var logLine = TryGetLogLineMemory(lineNum);
                 GetLineMemoryFinishedCallback(logLine);
             }
         }
 
         return result;
+    }
+
+    private ILogLineMemory? TryGetLogLineMemory (int lineNum)
+    {
+        try
+        {
+            return GetLogLineMemoryInternal(lineNum).Result;
+        }
+        catch (IOException e)
+        {
+            _logger.Warn(e);
+            return null;
+        }
     }
 
     /// <summary>
@@ -911,9 +935,14 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
 
                     if (logBufferEntry.Buffer.IsDisposed)
                     {
-                        lock (logBufferEntry.Buffer.FileInfo)
+                        try
                         {
                             ReReadBuffer(logBufferEntry.Buffer);
+                        }
+                        catch (IOException e)
+                        {
+                            // The lines are painted empty.
+                            _logger.Warn(e);
                         }
                     }
 
@@ -963,7 +992,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
     /// A task that represents the asynchronous operation. The task result contains the log line at the specified line
     /// number, or null if the file is deleted or the line does not exist.
     /// </returns>
-    private ValueTask<ILogLineMemory> GetLogLineMemoryInternal (int lineNum)
+    private ValueTask<ILogLineMemory> GetLogLineMemoryInternal (int lineNum, bool readAhead = false)
     {
         if (_isDeleted)
         {
@@ -981,6 +1010,11 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
                 return default;
             }
 
+            if (readAhead && logBufferEntry.Buffer.IsDisposed)
+            {
+                ReadAhead(logBufferEntry.Index);
+            }
+
             var lockTaken = false;
             try
             {
@@ -988,10 +1022,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
 
                 if (logBufferEntry.Buffer.IsDisposed)
                 {
-                    lock (logBufferEntry.Buffer.FileInfo)
-                    {
-                        ReReadBuffer(logBufferEntry.Buffer);
-                    }
+                    ReReadBuffer(logBufferEntry.Buffer);
                 }
 
                 var line = logBufferEntry.Buffer.GetLineMemoryOfBlock(lineNum - logBufferEntry.Buffer.StartLine);
@@ -1173,6 +1204,11 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
             using var fileStream = logFileInfo.OpenStream();
             using var reader = GetLogStreamReader(fileStream, EncodingOptions);
 
+            if (filePos == 0)
+            {
+                (filePos, startLine) = AddIndexedBuffers(logFileInfo, fileStream, reader, startLine);
+            }
+
             reader.Position = filePos;
             _fileLength = logFileInfo.Length;
 
@@ -1338,6 +1374,54 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
         }
     }
 
+    private bool IsLastBufferOf (ILogFileInfo logFileInfo)
+    {
+        using var _ = BufferIndex.AcquireReadLock();
+        return BufferIndex.BufferCount > 0 && BufferIndex.GetLastBuffer().FileInfo.FullName.Equals(logFileInfo.FullName, StringComparison.Ordinal);
+    }
+
+    // Adds the complete lines of a large local file as evicted buffers and returns where the sequential read continues:
+    // at the start of the file when the content can only be read line by line.
+    private (long FilePos, int StartLine) AddIndexedBuffers (ILogFileInfo logFileInfo, Stream stream, ILogStreamReader reader, int startLine)
+    {
+        if (PreProcessColumnizer != null
+            || reader is not PositionAwareStreamReaderDirect directReader
+            || stream is not FileStream fileStream
+            || fileStream.Length < IndexedLoadThreshold
+            || IsLastBufferOf(logFileInfo))
+        {
+            return (0, startLine);
+        }
+
+        List<LineSegment>? segments;
+        try
+        {
+            segments = LineIndexer.Index(fileStream.Name, directReader.PreambleLength, directReader.Encoding, _maxLinesPerBuffer, IndexBlockSize,
+                position => _progressReporter.ReportProgress(logFileInfo.FullName, position, logFileInfo.OriginalLength), () => _shouldStop);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Warn(ex, "Indexing failed, reading line by line: {0}", logFileInfo.FullName);
+            return (0, startLine);
+        }
+
+        if (segments == null)
+        {
+            return (0, startLine);
+        }
+
+        using var _ = BufferIndex.AcquireWriteLock();
+        var startPos = 0L;
+        foreach (var segment in segments)
+        {
+            BufferIndex.AddEvicted(LogBuffer.CreateEvicted(logFileInfo, _maxLinesPerBuffer, startLine, segment.LineCount, startPos, segment.EndPos - startPos));
+            startLine += segment.LineCount;
+            startPos = segment.EndPos;
+        }
+
+        return (startPos, startLine);
+    }
+
     /// <summary>
     /// Executes the background thread procedure responsible for periodically triggering garbage collection of the least
     /// recently used (LRU) cache while the thread is active.
@@ -1369,82 +1453,180 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
     /// count as necessary.
     /// </summary>
     /// <remarks>
-    /// This method acquires a lock on the provided log buffer during the operation to ensure thread safety. If an I/O
-    /// error occurs while accessing the file, the method logs a warning and returns without updating the buffer.
+    /// The caller holds the content lock of the buffer. If the file can't be read, the buffer stays evicted and the
+    /// IOException reaches the caller.
     /// </remarks>
     /// <param name="logBuffer">
     /// The log buffer to refresh with the latest data from its underlying file. Cannot be null.
     /// </param>
     private void ReReadBuffer (LogBuffer logBuffer)
     {
-#if DEBUG
-        _logger.Info(CultureInfo.InvariantCulture, "re-reading buffer: {0}/{1}/{2}", logBuffer.StartLine, logBuffer.LineCount, logBuffer.FileInfo.FullName);
-#endif
-        lock (_logBufferLock)
+        if (CanReadConcurrently(logBuffer.FileInfo))
         {
-            Stream openendFileStream;
-            try
-            {
-                openendFileStream = logBuffer.FileInfo.OpenStream();
-            }
-            catch (IOException e)
-            {
-                _logger.Warn(e);
-                return;
-            }
+            ReReadBuffers([logBuffer]);
+            return;
+        }
 
-            using Stream fileStream = openendFileStream;
+        lock (logBuffer.FileInfo)
+        {
+            lock (_logBufferLock)
             {
-                using var reader = GetLogStreamReader(fileStream, EncodingOptions);
+                ReReadBuffers([logBuffer]);
+            }
+        }
+    }
+
+    // XML parsing, preprocessing columnizers and remote connections are not thread-safe.
+    private bool CanReadConcurrently (ILogFileInfo fileInfo)
+    {
+        return !IsXmlMode && PreProcessColumnizer == null && fileInfo.Uri is { IsFile: true };
+    }
+
+    // Reads evicted buffers of one file with one stream. The caller holds the content lock of each buffer.
+    private void ReReadBuffers (IEnumerable<LogBuffer> logBuffers)
+    {
+        Stream? fileStream = null;
+        ILogStreamReader? reader = null;
+        try
+        {
+            foreach (var logBuffer in logBuffers)
+            {
+#if DEBUG
+                _logger.Info(CultureInfo.InvariantCulture, "re-reading buffer: {0}/{1}/{2}", logBuffer.StartLine, logBuffer.LineCount, logBuffer.FileInfo.FullName);
+#endif
+                if (reader == null)
                 {
-                    var filePos = logBuffer.StartPos;
-                    reader.Position = logBuffer.StartPos;
-                    var maxLinesCount = logBuffer.LineCount;
-                    var lineCount = 0;
-                    var dropCount = logBuffer.PrevBuffersDroppedLinesSum;
-                    logBuffer.ClearLines();
-
-                    var (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.StartLine + logBuffer.LineCount + dropCount);
-
-                    while (success)
-                    {
-                        if (lineCount >= maxLinesCount)
-                        {
-                            break;
-                        }
-
-                        if (wasDropped)
-                        {
-                            dropCount++;
-                            (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.StartLine + logBuffer.LineCount + dropCount);
-                            continue;
-                        }
-
-                        LogLine logLine = new(lineMemory, logBuffer.StartLine + logBuffer.LineCount);
-
-                        logBuffer.AddLine(logLine, filePos);
-                        filePos = reader.Position;
-                        lineCount++;
-
-                        (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.StartLine + logBuffer.LineCount + dropCount);
-                    }
-
-                    // Attach char blocks from the reader to the re-read buffer
-                    AttachReaderBlocks(logBuffer, reader);
-
-                    if (maxLinesCount != logBuffer.LineCount)
-                    {
-                        _logger.Warn(CultureInfo.InvariantCulture, "LineCount in buffer differs after re-reading. old={0}, new={1}", maxLinesCount, logBuffer.LineCount);
-                    }
-
-                    if (dropCount - logBuffer.PrevBuffersDroppedLinesSum != logBuffer.DroppedLinesCount)
-                    {
-                        _logger.Warn(CultureInfo.InvariantCulture, "DroppedLinesCount in buffer differs after re-reading. old={0}, new={1}", logBuffer.DroppedLinesCount, dropCount);
-                        logBuffer.DroppedLinesCount = dropCount - logBuffer.PrevBuffersDroppedLinesSum;
-                    }
+                    fileStream = logBuffer.FileInfo.OpenStream();
+                    reader = GetLogStreamReader(fileStream, EncodingOptions);
                 }
 
-                GC.KeepAlive(fileStream);
+                ReReadBuffer(logBuffer, reader);
+            }
+        }
+        finally
+        {
+            reader?.Dispose();
+            fileStream?.Dispose();
+        }
+    }
+
+    private void ReReadBuffer (LogBuffer logBuffer, ILogStreamReader reader)
+    {
+        var filePos = logBuffer.StartPos;
+        if (reader.Position != filePos)
+        {
+            reader.Position = filePos;
+        }
+
+        var maxLinesCount = logBuffer.LineCount;
+        var lineCount = 0;
+        var dropCount = logBuffer.PrevBuffersDroppedLinesSum;
+        logBuffer.BeginReload();
+
+        while (lineCount < maxLinesCount)
+        {
+            var (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + lineCount, logBuffer.StartLine + lineCount + dropCount);
+            if (!success)
+            {
+                break;
+            }
+
+            if (wasDropped)
+            {
+                dropCount++;
+                continue;
+            }
+
+            logBuffer.AddReloadedLine(new LogLine(lineMemory, logBuffer.StartLine + lineCount), filePos);
+            filePos = reader.Position;
+            lineCount++;
+        }
+
+        // Attach char blocks from the reader to the re-read buffer
+        AttachReaderBlocks(logBuffer, reader);
+        logBuffer.EndReload();
+
+        if (maxLinesCount != logBuffer.LineCount)
+        {
+            _logger.Warn(CultureInfo.InvariantCulture, "LineCount in buffer differs after re-reading. old={0}, new={1}", maxLinesCount, logBuffer.LineCount);
+        }
+
+        if (dropCount - logBuffer.PrevBuffersDroppedLinesSum != logBuffer.DroppedLinesCount)
+        {
+            _logger.Warn(CultureInfo.InvariantCulture, "DroppedLinesCount in buffer differs after re-reading. old={0}, new={1}", logBuffer.DroppedLinesCount, dropCount);
+            logBuffer.DroppedLinesCount = dropCount - logBuffer.PrevBuffersDroppedLinesSum;
+        }
+    }
+
+    // A pass over a large file that reads line by line, such as a filter run, would open the file once per buffer. When the
+    // buffer next to an evicted one is in memory, the following ones are loaded as well, on several threads. Worker threads
+    // only: the UI thread could process other events while it waits. Caller must hold at least a read lock.
+    private void ReadAhead (int index)
+    {
+        if (!Thread.CurrentThread.IsThreadPoolThread || !CanReadConcurrently(BufferIndex.GetBufferAt(index).FileInfo))
+        {
+            return;
+        }
+
+        bool IsResident (int i) => i >= 0 && i < BufferIndex.BufferCount && !BufferIndex.GetBufferAt(i).IsDisposed;
+        var step = IsResident(index - 1) ? 1 : IsResident(index + 1) ? -1 : 0;
+        if (step == 0)
+        {
+            return;
+        }
+
+        List<LogBuffer> buffers = [];
+        var bytes = 0L;
+        var fileInfo = BufferIndex.GetBufferAt(index).FileInfo;
+        for (var i = index; i >= 0 && i < BufferIndex.BufferCount && buffers.Count < READ_AHEAD_BUFFERS && bytes < READ_AHEAD_BYTES; i += step)
+        {
+            var buffer = BufferIndex.GetBufferAt(i);
+            if (!buffer.IsDisposed || buffer.FileInfo != fileInfo)
+            {
+                break;
+            }
+
+            buffers.Add(buffer);
+            bytes += buffer.Size;
+        }
+
+        if (step < 0)
+        {
+            buffers.Reverse();
+        }
+
+        try
+        {
+            _ = Parallel.ForEach(buffers.Chunk(READ_AHEAD_BUFFERS_PER_STREAM), chunk => ReReadBuffers(LockEvicted(chunk)));
+        }
+        catch (AggregateException ex) when (ex.InnerExceptions.All(inner => inner is IOException))
+        {
+            // The caller reads its buffer again and gets the error if it lasts.
+            _logger.Warn(ex);
+        }
+    }
+
+    // Holds the content lock of each buffer while the consumer of the enumeration loads it.
+    private IEnumerable<LogBuffer> LockEvicted (LogBuffer[] buffers)
+    {
+        foreach (var buffer in buffers)
+        {
+            var lockTaken = false;
+            try
+            {
+                buffer.AcquireContentLock(ref lockTaken);
+                if (buffer.IsDisposed)
+                {
+                    BufferIndex.TrackUnused(buffer);
+                    yield return buffer;
+                }
+            }
+            finally
+            {
+                if (lockTaken)
+                {
+                    buffer.ReleaseContentLock();
+                }
             }
         }
     }
@@ -1978,6 +2160,36 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
     {
         using var readLock = BufferIndex.AcquireReadLock();
         return BufferIndex.PinRange(startLine, endLine);
+    }
+
+    #endregion
+
+    #region IParallelLineScanner
+
+    /// <inheritdoc />
+    public LineScanResult<T>? ScanLines<T> (int startLine, int endLine, Func<LineEvaluator<T>> createEvaluator, Action<int>? reportProgress, CancellationToken cancellationToken)
+    {
+        // Threads don't pay off for a few lines, such as those a tail poll appends.
+        if (_isDeleted || IsXmlMode || PreProcessColumnizer != null || endLine - startLine < MIN_PARALLEL_SCAN_LINES)
+        {
+            return null;
+        }
+
+        List<BufferPart> parts;
+        using (BufferIndex.AcquireReadLock())
+        {
+            parts = BufferIndex.GetBufferParts(startLine, endLine);
+        }
+
+        if (parts.Count == 0
+            || parts[^1].StartLine + parts[^1].LineCount < endLine
+            || !parts.All(part => CanReadConcurrently(part.FileInfo)))
+        {
+            return null;
+        }
+
+        return new ParallelLineScan<T>(this, stream => new PositionAwareStreamReaderDirect(stream, EncodingOptions, _maximumLineLength) { ReadSize = SCAN_READ_SIZE }, createEvaluator, reportProgress, cancellationToken)
+            .Run(parts, startLine, endLine);
     }
 
     #endregion

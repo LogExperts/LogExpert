@@ -20,6 +20,12 @@ public sealed class MarkerCriteria
         _entries = entries;
     }
 
+    // Threads that share a Regex slow each other down.
+    internal MarkerCriteria CloneForThread ()
+    {
+        return new MarkerCriteria([.. _entries.Select(entry => entry.CloneForThread())]) { _search = _search?.CloneForThread() };
+    }
+
     public static MarkerCriteria ForHighlights (IEnumerable<HighlightEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -71,7 +77,7 @@ public sealed class MarkerCriteria
             {
                 columns ??= getColumns?.Invoke(lineNumber, line)
                     ?? [new Column { FullValue = line.FullLine }];
-                matched = columns.Any(column => HasVisibleWordMatch(entry, column));
+                matched = HasVisibleWordMatch(entry, columns);
             }
             else
             {
@@ -103,6 +109,12 @@ public sealed class MarkerCriteria
     private static bool HasForeground (HighlightEntry entry)
     {
         return entry.ForegroundColor.A > 0;
+    }
+
+    // Kept out of Match: a lambda there would allocate for every entry of every line.
+    private static bool HasVisibleWordMatch (HighlightEntry entry, IReadOnlyList<ITextValueMemory> columns)
+    {
+        return columns.Any(column => HasVisibleWordMatch(entry, column));
     }
 
     private static bool HasVisibleWordMatch (HighlightEntry entry, ITextValueMemory column)

@@ -1,4 +1,8 @@
+using System.Runtime.ExceptionServices;
+
 using ColumnizerLib;
+
+using LogExpert.Core.Interfaces;
 
 namespace LogExpert.Core.Classes.Highlight;
 
@@ -13,6 +17,7 @@ public sealed class LineVisibilityTracker : IDisposable
 
     private readonly Func<int, ITextValueMemory?> _getLine;
     private readonly Func<int, int, IDisposable?> _pinRange;
+    private readonly Func<IParallelLineScanner?>? _getScanner;
     private readonly Lock _lock = new();
 
     private volatile LineVisibilityMap _map = LineVisibilityMap.Empty;
@@ -27,12 +32,14 @@ public sealed class LineVisibilityTracker : IDisposable
 
     /// <param name="getLine">Reads an original line; read live, since the reader is replaced on reload.</param>
     /// <param name="pinRange">Pins the buffers of an inclusive line range before it is read, so they can't be evicted mid-read.</param>
-    public LineVisibilityTracker (Func<int, ITextValueMemory?> getLine, Func<int, int, IDisposable?> pinRange)
+    /// <param name="getScanner">The current reader if it can evaluate lines on several threads.</param>
+    public LineVisibilityTracker (Func<int, ITextValueMemory?> getLine, Func<int, int, IDisposable?> pinRange, Func<IParallelLineScanner?>? getScanner = null)
     {
         ArgumentNullException.ThrowIfNull(getLine);
         ArgumentNullException.ThrowIfNull(pinRange);
         _getLine = getLine;
         _pinRange = pinRange;
+        _getScanner = getScanner;
     }
 
     /// <summary>
@@ -345,6 +352,19 @@ public sealed class LineVisibilityTracker : IDisposable
         List<int> hidden = [];
         if (rules.Length > 0)
         {
+            var parallelScan = _getScanner?.Invoke()?.ScanLines(from.LineCount, lineCount, () => CreateEvaluator([.. rules.Select(rule => rule.CloneForThread())]),
+                evaluated => report?.Invoke(from.LineCount + evaluated, lineCount), token);
+            if (parallelScan != null)
+            {
+                if (parallelScan.Error != null)
+                {
+                    ExceptionDispatchInfo.Throw(parallelScan.Error);
+                }
+
+                report?.Invoke(lineCount, lineCount);
+                return from.Append(lineCount, parallelScan.Results);
+            }
+
             for (var batchStart = from.LineCount; batchStart < lineCount; batchStart += READ_BATCH_SIZE)
             {
                 var batchEnd = Math.Min(batchStart + READ_BATCH_SIZE, lineCount);
@@ -367,9 +387,22 @@ public sealed class LineVisibilityTracker : IDisposable
 
     private bool IsHiddenLine (HighlightEntry[] rules, int lineNum)
     {
-        // An unreadable line cannot be classified; it stays visible.
-        var line = _getLine(lineNum);
+        return IsHiddenLine(rules, _getLine(lineNum));
+    }
+
+    // An unreadable line cannot be classified; it stays visible.
+    private static bool IsHiddenLine (HighlightEntry[] rules, ITextValueMemory? line)
+    {
         return line != null && HighlightEvaluator.IsHidden(rules, line);
+    }
+
+    private static LineEvaluator<int> CreateEvaluator (HighlightEntry[] rules)
+    {
+        return (int lineNumber, ILogLineMemory? line, out int result) =>
+        {
+            result = lineNumber;
+            return IsHiddenLine(rules, line);
+        };
     }
 
     private static HighlightEntry[] Snapshot (IEnumerable<HighlightEntry> entries)
