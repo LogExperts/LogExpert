@@ -1,3 +1,5 @@
+using Newtonsoft.Json;
+
 namespace Log4jXmlColumnizer;
 
 [Serializable]
@@ -8,6 +10,12 @@ public class Log4jXmlColumnizerConfig
     public Log4jXmlColumnizerConfig (string[] columnNames)
     {
         FillDefaults(columnNames);
+    }
+
+    // The other constructor needs the column names, which the saved settings don't have under that name.
+    [JsonConstructor]
+    private Log4jXmlColumnizerConfig ()
+    {
     }
 
     #endregion

@@ -270,7 +270,7 @@ public class Log4jXmlColumnizer : ILogLineMemoryXmlColumnizer, IColumnizerConfig
                     _config = new Log4jXmlColumnizerConfig(GetAllColumnNames());
                 }
             }
-            catch (SerializationException e)
+            catch (Exception e) when (e is SerializationException or JsonException)
             {
                 _ = MessageBox.Show(e.Message, Resources.Log4jXmlColumnizer_UI_Title_Deserialize);
                 _config = new Log4jXmlColumnizerConfig(GetAllColumnNames());

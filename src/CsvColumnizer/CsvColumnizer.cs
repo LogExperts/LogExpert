@@ -312,15 +312,16 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
 
         if (!File.Exists(configPath))
         {
-            _config = new CsvColumnizerConfig();
-            _config.InitDefaults();
+            _config = CreateDefaultConfig();
         }
         else
         {
             try
             {
-                _config = JsonConvert.DeserializeObject<CsvColumnizerConfig>(File.ReadAllText(configPath));
-                _config.ConfigureReaderConfiguration();
+                // Assigned when it is complete, because a filter can be using this instance.
+                var config = JsonConvert.DeserializeObject<CsvColumnizerConfig>(File.ReadAllText(configPath));
+                config.ConfigureReaderConfiguration();
+                _config = config;
             }
             catch (Exception ex) when (ex is JsonException or
                                              ArgumentException or
@@ -334,8 +335,7 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
                                              SecurityException)
             {
                 _ = MessageBox.Show(string.Format(CultureInfo.InvariantCulture, Resources.CsvColumnizer_UI_Message_ErrorWhileDeserializing, ex.Message), Resources.CsvColumnizer_UI_Title_Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                _config = new CsvColumnizerConfig();
-                _config.InitDefaults();
+                _config = CreateDefaultConfig();
             }
         }
     }

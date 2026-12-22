@@ -50,6 +50,34 @@ public class RegexColumnizerLoadConfigTests
         Assert.That(columnizer.GetColumnNames(), Is.EqualTo(["col1", "col2"]));
     }
 
+    // Up to version 1.20 the name given by the user was saved as the columnizer's name.
+    [Test]
+    [Apartment(ApartmentState.STA)]
+    public void Configure_WithAnOldUserGivenName_SavesWhereLoadConfigReads ()
+    {
+        File.WriteAllText(Path.Join(_testDirectory, "Regex1Columnizer.xml"), "<RegexColumnizerConfig><Expression>(?&lt;old&gt;.*)</Expression><Name>My app</Name></RegexColumnizerConfig>");
+        var columnizer = new Regex1Columnizer();
+        columnizer.LoadConfig(_testDirectory);
+        Assert.That(columnizer.GetName(), Is.EqualTo("My app"));
+        using var timer = new System.Windows.Forms.Timer { Interval = 50 };
+        timer.Tick += (_, _) =>
+        {
+            if (Application.OpenForms["RegexColumnizerConfigDialog"] is { } dialog)
+            {
+                timer.Stop();
+                dialog.Controls.Find("tbExpression", true).Single().Text = "(?<new>.*)";
+                ((Button)dialog.Controls.Find("btnOk", true).Single()).PerformClick();
+            }
+        };
+        timer.Start();
+
+        columnizer.Configure(null!, _testDirectory);
+
+        var reopened = new Regex1Columnizer();
+        reopened.LoadConfig(_testDirectory);
+        Assert.That(reopened.GetColumnNames(), Is.EqualTo(["new"]));
+    }
+
     [Test]
     public void LoadConfig_XmlExists_LoadsFromXml ()
     {
