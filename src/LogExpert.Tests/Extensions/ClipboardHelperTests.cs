@@ -91,7 +91,8 @@ public class ClipboardHelperTests
         {
             _thread = new Thread(() =>
             {
-                if (!User32.OpenClipboard(HWND.NULL))
+                // A program that syncs the clipboard can hold it for a moment.
+                if (!SpinWait.SpinUntil(() => User32.OpenClipboard(HWND.NULL), TimeSpan.FromSeconds(2)))
                 {
                     throw new InvalidOperationException("Test setup failed: could not open the clipboard");
                 }
