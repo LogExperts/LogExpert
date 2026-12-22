@@ -3411,7 +3411,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         LoadFilterPipes();
     }
 
-    private void UpdateProgress (LoadFileEventArgs loadFileEventArgs)
+    internal void UpdateProgress (LoadFileEventArgs loadFileEventArgs)
     {
         try
         {
@@ -3423,8 +3423,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
             _statusEventArgs.FileSize = loadFileEventArgs.ReadPos;
             //this.progressEventArgs.Visible = true;
-            _progressEventArgs.MaxValue = (int)loadFileEventArgs.FileSize;
-            _progressEventArgs.Value = (int)loadFileEventArgs.ReadPos;
+            SetLoadProgress(loadFileEventArgs);
             SendProgressBarUpdate();
             SendStatusLineUpdate();
         }
@@ -3434,6 +3433,14 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
     }
 
+    // The progress bar counts in int: larger files are scaled down.
+    private void SetLoadProgress (LoadFileEventArgs loadFileEventArgs)
+    {
+        var bytesPerStep = 1 + (loadFileEventArgs.FileSize / int.MaxValue);
+        _progressEventArgs.MaxValue = (int)(loadFileEventArgs.FileSize / bytesPerStep);
+        _progressEventArgs.Value = (int)(loadFileEventArgs.ReadPos / bytesPerStep);
+    }
+
     private void LoadingStarted (LoadFileEventArgs loadFileEventArgs)
     {
         try
@@ -3441,8 +3448,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             _statusEventArgs.FileSize = loadFileEventArgs.ReadPos;
             _statusEventArgs.StatusText = string.Format(CultureInfo.InvariantCulture, Resources.LogWindow_UI_StatusText_LoadingWithParameter, Util.GetNameFromPath(loadFileEventArgs.FileName));
             _progressEventArgs.Visible = true;
-            _progressEventArgs.MaxValue = (int)loadFileEventArgs.FileSize;
-            _progressEventArgs.Value = (int)loadFileEventArgs.ReadPos;
+            SetLoadProgress(loadFileEventArgs);
             SendProgressBarUpdate();
             SendStatusLineUpdate();
         }
