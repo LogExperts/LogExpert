@@ -2474,6 +2474,24 @@ namespace LogExpert {
         }
         
         /// <summary>
+        ///   查找类似 Columnizer 的本地化字符串。
+        /// </summary>
+        public static string LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer {
+            get {
+                return ResourceManager.GetString("LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Select the columnizer for the log file 的本地化字符串。
+        /// </summary>
+        public static string LogTabWindow_UI_ToolStripDropDownButton_ToolTip_toolStripDropDownButtonColumnizer {
+            get {
+                return ResourceManager.GetString("LogTabWindow_UI_ToolStripDropDownButton_ToolTip_toolStripDropDownButtonColumnizer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 About 的本地化字符串。
         /// </summary>
         public static string LogTabWindow_UI_ToolStripMenuItem_aboutToolStripMenuItem {

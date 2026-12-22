@@ -1298,6 +1298,12 @@
   <data name="LogTabWindow_UI_ToolStripComboBox_ToolTip_highlightGroupsToolStripComboBox" xml:space="preserve">
     <value>选择当前日志文件的高亮设置（右键打开高亮设置）</value>
   </data>
+  <data name="LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer" xml:space="preserve">
+    <value>列分隔器</value>
+  </data>
+  <data name="LogTabWindow_UI_ToolStripDropDownButton_ToolTip_toolStripDropDownButtonColumnizer" xml:space="preserve">
+    <value>选择当前日志文件的列分隔器</value>
+  </data>
   <data name="LogTabWindow_UI_ToolStripMenuItem_ToolTip_tabRenameToolStripMenuItem" xml:space="preserve">
     <value>设置标签页上显示的文本</value>
   </data>

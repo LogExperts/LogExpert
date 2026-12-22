@@ -1389,6 +1389,12 @@ Ein ausgewähltes Tool erscheint in der Iconbar. Alle anderen verfügbaren Tools
   <data name="LogTabWindow_UI_ToolStripComboBox_ToolTip_highlightGroupsToolStripComboBox" xml:space="preserve">
 		<value>Selektiert die derzeitigen Higlighteinstellungen für die Logdatei (rechts klick um die Highlight Einstellungen zu öffnen)</value>
 	</data>
+  <data name="LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer" xml:space="preserve">
+		<value>Columnizer</value>
+	</data>
+  <data name="LogTabWindow_UI_ToolStripDropDownButton_ToolTip_toolStripDropDownButtonColumnizer" xml:space="preserve">
+		<value>Columnizer für die Logdatei auswählen</value>
+	</data>
   <data name="LogTabWindow_UI_ToolStripMenuItem_ToolTip_tabRenameToolStripMenuItem" xml:space="preserve">
 		<value>Setzt den Text der am Tab angezeigt wird</value>
 	</data>

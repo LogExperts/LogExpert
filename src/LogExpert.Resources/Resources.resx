@@ -1430,6 +1430,12 @@ Checked tools will appear in the icon bar. All other tools are available in the 
   <data name="LogTabWindow_UI_ToolStripComboBox_ToolTip_highlightGroupsToolStripComboBox" xml:space="preserve">
         <value>Select the current highlight settings for the log file (right-click to open highlight settings)</value>
     </data>
+  <data name="LogTabWindow_UI_ToolStripDropDownButton_toolStripDropDownButtonColumnizer" xml:space="preserve">
+        <value>Columnizer</value>
+    </data>
+  <data name="LogTabWindow_UI_ToolStripDropDownButton_ToolTip_toolStripDropDownButtonColumnizer" xml:space="preserve">
+        <value>Select the columnizer for the log file</value>
+    </data>
   <data name="LogTabWindow_UI_ToolStripMenuItem_ToolTip_tabRenameToolStripMenuItem" xml:space="preserve">
         <value>Set the text which is shown on the tab</value>
     </data>

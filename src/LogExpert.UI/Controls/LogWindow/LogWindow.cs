@@ -423,6 +423,8 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public bool IsTempFile { get; }
 
+    public bool IsLoading => _isLoading;
+
     private readonly IConfigManager ConfigManager;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
@@ -3236,6 +3238,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         _isReadyForLineNavigation = false;
         _isLoading = true;
+        SendGuiStateUpdate();
         _markerController.Clear();
         FireCancelHandlers(); // reload cancels the jobs of the old content, not the window lifetime
         _searchCts?.Cancel();
@@ -6175,9 +6178,13 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             // the ColumnizerPicker to determine the priority.
             //
             var isUsingDefaultColumnizer = false;
+
+            // Picked by the user for the open file: the reload must not choose again.
+            var isColumnizerPicked = _forcedColumnizerForLoading != null && _forcedColumnizerForLoading == _forcedColumnizer;
+
             if (!LoadPersistenceOptions())
             {
-                if (!IsTempFile)
+                if (!IsTempFile && !isColumnizerPicked)
                 {
                     var columnizer = FindColumnizer();
                     if (columnizer != null)
@@ -6198,7 +6205,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 SetDefaultHighlightGroup();
             }
             else if (ConfigManager.Settings.Preferences.ColumnizerSelectionPriority == Core.Config.ColumnizerSelectionPriority.MaskOverridesPersistence
-                     && !IsTempFile)
+                     && !IsTempFile && !isColumnizerPicked)
             {
                 // The user opted in to mask-overrides-persistence: the .lxp file's bookmarks, filters,
                 // highlight group, encoding etc. still apply, but the columnizer is replaced by the
@@ -6509,7 +6516,13 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public void ForceColumnizer (ILogLineMemoryColumnizer columnizer)
     {
-        _forcedColumnizer = ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
+        // The "Auto Columnizer" is replaced here already, so that a reload keeps the columnizer it finds.
+        columnizer = ColumnizerPicker.FindReplacementForAutoMemoryColumnizer(FileName, _logFileReader, columnizer, _pluginRegistry.RegisteredColumnizers);
+
+        // The instance in use may hold what it read while the file loaded, such as the CSV column names.
+        _forcedColumnizer = columnizer.GetType() == CurrentColumnizer.GetType()
+            ? CurrentColumnizer
+            : ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
         SetColumnizer(_forcedColumnizer);
     }
 

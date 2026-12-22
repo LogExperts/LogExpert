@@ -116,6 +116,7 @@ namespace LogExpert.UI.Controls.LogTabWindow
             toolStripButtonTail = new ToolStripButton();
             lineToolStripSeparatorExtension5 = new ToolStripSeparator();
             highlightGroupsToolStripComboBox = new ToolStripComboBox();
+            toolStripDropDownButtonColumnizer = new ToolStripDropDownButton();
             checkBoxFollowTail = new CheckBox();
             tabContextMenuStrip = new ContextMenuStrip(components);
             closeThisTabToolStripMenuItem = new ToolStripMenuItem();
@@ -797,7 +798,7 @@ namespace LogExpert.UI.Controls.LogTabWindow
             buttonToolStrip.AllowMerge = false;
             buttonToolStrip.Dock = DockStyle.None;
             buttonToolStrip.ImageScalingSize = new Size(24, 24);
-            buttonToolStrip.Items.AddRange(new ToolStripItem[] { toolStripButtonOpen, lineToolStripSeparatorExtension1, toolStripButtonSearch, toolStripButtonFilter, lineToolStripSeparatorExtension2, toolStripButtonBookmark, toolStripButtonUp, toolStripButtonDown, lineToolStripSeparatorExtension3, toolStripButtonBubbles, lineToolStripSeparatorExtension4, toolStripButtonTail, lineToolStripSeparatorExtension5, highlightGroupsToolStripComboBox });
+            buttonToolStrip.Items.AddRange(new ToolStripItem[] { toolStripButtonOpen, lineToolStripSeparatorExtension1, toolStripButtonSearch, toolStripButtonFilter, lineToolStripSeparatorExtension2, toolStripButtonBookmark, toolStripButtonUp, toolStripButtonDown, lineToolStripSeparatorExtension3, toolStripButtonBubbles, lineToolStripSeparatorExtension4, toolStripButtonTail, lineToolStripSeparatorExtension5, highlightGroupsToolStripComboBox, toolStripDropDownButtonColumnizer });
             buttonToolStrip.LayoutStyle = ToolStripLayoutStyle.Flow;
             buttonToolStrip.Location = new Point(4, 0);
             buttonToolStrip.Name = "buttonToolStrip";
@@ -926,6 +927,16 @@ namespace LogExpert.UI.Controls.LogTabWindow
             highlightGroupsToolStripComboBox.ToolTipText = "Select the current highlight settings for the log file (right-click to open highlight settings)";
             highlightGroupsToolStripComboBox.DropDownClosed += OnHighlightGroupsComboBoxDropDownClosed;
             highlightGroupsToolStripComboBox.MouseUp += OnHighlightGroupsComboBoxMouseUp;
+            // 
+            // toolStripDropDownButtonColumnizer
+            // 
+            toolStripDropDownButtonColumnizer.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            toolStripDropDownButtonColumnizer.Enabled = false;
+            toolStripDropDownButtonColumnizer.Name = "toolStripDropDownButtonColumnizer";
+            toolStripDropDownButtonColumnizer.Size = new Size(79, 19);
+            toolStripDropDownButtonColumnizer.Text = "Columnizer";
+            toolStripDropDownButtonColumnizer.ToolTipText = "Select the columnizer for the log file";
+            toolStripDropDownButtonColumnizer.DropDownOpening += OnColumnizerDropDownOpening;
             // 
             // checkBoxFollowTail
             // 
@@ -1133,6 +1144,7 @@ namespace LogExpert.UI.Controls.LogTabWindow
         private ToolStripMenuItem truncateFileToolStripMenuItem;
         private ToolStripMenuItem exportBookmarksToolStripMenuItem;
         private ToolStripComboBox highlightGroupsToolStripComboBox;
+        private ToolStripDropDownButton toolStripDropDownButtonColumnizer;
         private ToolStripMenuItem debugToolStripMenuItem;
         private ToolStripMenuItem dumpLogBufferInfoToolStripMenuItem;
         private ToolStripMenuItem dumpBufferDiagnosticToolStripMenuItem;
