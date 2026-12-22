@@ -454,6 +454,7 @@ public sealed class RowWindowTests : IDisposable
     [Test]
     public void SelectedCells_SurviveScrollingAway_AndCanBeCopiedThere ()
     {
+        using var turn = new ClipboardTurn();
         _log.SetCellSelectionMode(true);
         _log.GotoLine(100);
         _grid.ClearSelection();
@@ -475,6 +476,7 @@ public sealed class RowWindowTests : IDisposable
     [Test]
     public void SelectedCells_TooFarApart_AreNotCopied ()
     {
+        using var turn = new ClipboardTurn();
         _log.SetCellSelectionMode(true);
         _log.GotoLine(100);
         ScrollFileTo(200_000);
@@ -843,6 +845,7 @@ public sealed class RowWindowTests : IDisposable
     [TestCase(Keys.Control | Keys.Shift | Keys.C)]
     public void CopyKeysOfTheGrid_AfterScrollingAway_CopyTheSelectedLine (Keys key)
     {
+        using var turn = new ClipboardTurn();
         _log.GotoLine(100);
         ScrollFileTo(200_000);
         Clipboard.Clear();
