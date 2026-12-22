@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -1307,7 +1308,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private void OnFilterGridViewCellPainting (object sender, DataGridViewCellPaintingEventArgs e)
     {
         var gridView = (BufferedDataGridView)sender;
+        // Only within the clip of the grid: it hides what is scrolled under frozen columns.
+        var state = e.Graphics.Save();
+        e.Graphics.SetClip(e.CellBounds, CombineMode.Intersect);
         CellPainting(gridView.Focused, e.RowIndex, e.ColumnIndex, true, e);
+        e.Graphics.Restore(state);
     }
 
     [SupportedOSPlatform("windows")]
@@ -4055,8 +4060,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         var wordPos = valBounds.Location;
         Size proposedSize = new(valBounds.Width, valBounds.Height);
 
-        e.Graphics.SetClip(e.CellBounds);
-
         foreach (var segment in paintSegments)
         {
             var font = segment.IsBold ? BoldFont : NormalFont;
@@ -6743,7 +6746,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             _logger.Warn("CellPainting: null line for lineNum={0}, isFilteredGridView={1}", lineNum, isFilteredGridView);
 
             // Paint an empty cell with proper colors to prevent white-on-white default rendering
-            e.Graphics.SetClip(e.CellBounds);
             using (var brush = new SolidBrush(e.CellStyle.BackColor))
             {
                 e.Graphics.FillRectangle(brush, e.CellBounds);
@@ -6756,8 +6758,6 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         {
             var entry = FindFirstNoWordMatchHighlightEntry(line);
-            e.Graphics.SetClip(e.CellBounds);
-
             var selection = SelectionPainter.GetStyle(Preferences.SelectionHighlight,
                 e.State.HasFlag(DataGridViewElementStates.Selected), focused, e.CellStyle.SelectionBackColor, Application.IsDarkModeEnabled);
             if (!selection.PaintBackground(e))
@@ -6810,7 +6810,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     public void OnDataGridViewCellPainting (object sender, DataGridViewCellPaintingEventArgs e)
     {
         var gridView = (BufferedDataGridView)sender;
+        // Only within the clip of the grid: it hides what is scrolled under frozen columns.
+        var state = e.Graphics.Save();
+        e.Graphics.SetClip(e.CellBounds, CombineMode.Intersect);
         CellPainting(gridView.Focused, e.RowIndex, e.ColumnIndex, false, e);
+        e.Graphics.Restore(state);
     }
 
     /// <summary>

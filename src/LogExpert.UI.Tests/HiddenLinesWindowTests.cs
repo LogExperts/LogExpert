@@ -788,6 +788,33 @@ public sealed class HiddenLinesWindowTests : IDisposable
             $"reveal hidden last line {reveal.TotalMilliseconds:F0} ms; override off + mid-file scroll {scroll.TotalMilliseconds:F0} ms.");
     }
 
+    [Test]
+    public void FrozenColumn_IsNotPaintedOver_ByWhatIsScrolledUnderIt ()
+    {
+        File.WriteAllLines(_fileName, Enumerable.Range(0, 200).Select(line => $"2026-01-01 10:00:00.{line:D3} INFO line {line}"));
+        var log = Open();
+        log.FollowTailChanged(false, false);
+        log.ForceColumnizer(new TimestampColumnizer());
+        var grid = Grid(log);
+        grid.Columns[2].Frozen = true;
+        grid.Columns[^1].Width = 3_000;
+        log.GotoLine(100);
+        var frozen = Rectangle.Union(grid.GetColumnDisplayRectangle(1, true), grid.GetColumnDisplayRectangle(2, true));
+        var before = Pixels(grid, frozen);
+
+        grid.HorizontalScrollingOffset = 60;
+
+        Assert.That(grid.HorizontalScrollingOffset, Is.EqualTo(60));
+        Assert.That(Pixels(grid, frozen), Is.EqualTo(before));
+    }
+
+    private static int[] Pixels (DataGridView grid, Rectangle area)
+    {
+        using var bitmap = new Bitmap(grid.Width, grid.Height);
+        grid.DrawToBitmap(bitmap, new Rectangle(Point.Empty, grid.Size));
+        return [.. Enumerable.Range(0, area.Width * area.Height).Select(i => bitmap.GetPixel(area.Left + (i % area.Width), area.Top + (i / area.Width)).ToArgb())];
+    }
+
     private LogWindow Open ()
     {
         _window = new LogTabWindow([_fileName], 1, false, _config.Object) { ShowInTaskbar = false, Opacity = 0 };
