@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 
 using ColumnizerLib;
 
@@ -176,6 +177,114 @@ public class CSVColumnizerTest
 
         Assert.That(columnizer.GetColumnNames(), Is.EqualTo(["Column 1", "Column 2", "Column 3"]));
         Assert.That(result.ColumnValues.Select(c => c.FullValue.ToString()), Is.EqualTo(["2021-12-12", "TRACE", "semicolon file "]));
+    }
+
+    [TestCase("a;b;c,d", ",", "a;b;c|d")]
+    [TestCase("a:b;c", ":", "a|b;c")]
+    // The chosen delimiter doesn't occur, so the one of the file is used.
+    [TestCase("a;b;c", ",", "a|b|c")]
+    [Apartment(ApartmentState.STA)]
+    public void Configure_ChosenDelimiter_IsKeptForEveryFileThatContainsIt (string firstLine, string chosen, string expectedColumns)
+    {
+        var directory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"LogExpertCsvTests_{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            Configure(new CsvColumnizer.CsvColumnizer(), directory, "x;y;z", dialog => dialog.Controls.Find("delimiterTextBox", true).Single().Text = chosen);
+
+            var columnizer = new CsvColumnizer.CsvColumnizer();
+            columnizer.LoadConfig(directory);
+            _ = columnizer.PreProcessLine(firstLine.AsMemory(), 0, 0);
+            columnizer.Selected(Mock.Of<ILogLineMemoryColumnizerCallback>());
+
+            Assert.That(columnizer.GetColumnNames(), Is.EqualTo(expectedColumns.Split('|')));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [TestCase(3, "a|b|c")]
+    [TestCase(4, "Text")]
+    public void MinColumns_OnlyAFileWithFewerColumns_IsShownAsText (int minColumns, string expectedColumns)
+    {
+        CsvColumnizer.CsvColumnizer columnizer = new();
+        var config = (CsvColumnizerConfig)typeof(CsvColumnizer.CsvColumnizer).GetField("_config", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(columnizer)!;
+        config.MinColumns = minColumns;
+
+        _ = columnizer.PreProcessLine("a;b;c".AsMemory(), 0, 0);
+        columnizer.Selected(Mock.Of<ILogLineMemoryColumnizerCallback>());
+
+        Assert.That(columnizer.GetColumnNames(), Is.EqualTo(expectedColumns.Split('|')));
+    }
+
+    [TestCase("checkBoxFieldNames")]
+    [TestCase("textBoxCommentChar")]
+    [TestCase("numericUpDownMinColumns")]
+    [TestCase("delimiterTextBox")]
+    [Apartment(ApartmentState.STA)]
+    public void Configure_ASettingThatCanHideLines_RequiresAReload (string controlName)
+    {
+        var directory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"LogExpertCsvTests_{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            CsvColumnizer.CsvColumnizer columnizer = new();
+            Assert.That(columnizer.PreProcessLine("a;b;c".AsMemory(), 0, 0).IsEmpty, Is.True);
+            Configure(columnizer, directory, "a;b;c", _ => { });
+            Assert.That(columnizer.IsReloadRequired, Is.False);
+
+            Configure(columnizer, directory, "a;b;c", dialog =>
+            {
+                var control = dialog.Controls.Find(controlName, true).Single();
+                switch (control)
+                {
+                    case CheckBox checkBox:
+                        checkBox.Checked = false;
+                        break;
+                    case NumericUpDown number:
+                        number.Value = 2;
+                        break;
+                    default:
+                        control.Text = "%";
+                        break;
+                }
+            });
+            Assert.That(columnizer.IsReloadRequired, Is.True);
+
+            // LogExpert reads the lines from disk again when they are not in memory any more.
+            _ = columnizer.PreProcessLine("a;b;c".AsMemory(), 0, 0);
+            Assert.That(columnizer.IsReloadRequired, Is.True);
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static void Configure (CsvColumnizer.CsvColumnizer columnizer, string directory, string firstLine, Action<Form> edit)
+    {
+        ExceptionDispatchInfo? error = null;
+        using var timer = new System.Windows.Forms.Timer { Interval = 50 };
+        timer.Tick += (_, _) =>
+        {
+            if (Application.OpenForms["CsvColumnizerConfigDlg"] is { } dialog)
+            {
+                timer.Stop();
+                try
+                {
+                    edit(dialog);
+                    ((Button)dialog.Controls.Find("okButton", true).Single()).PerformClick();
+                }
+                catch (Exception e)
+                {
+                    error = ExceptionDispatchInfo.Capture(e);
+                    dialog.Close(); // an open window would block the test run
+                }
+            }
+        };
+        timer.Start();
+        columnizer.Configure(Mock.Of<ILogLineMemoryColumnizerCallback>(callback => callback.GetLogLineMemory(0) == new CsvLogLine(firstLine, 0)), directory);
+        error?.Throw();
     }
 
     [Test]

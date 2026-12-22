@@ -8,6 +8,8 @@ public static class ColumnizerPicker
 {
     private const string AUTO_COLUMNIZER_NAME = "Auto Columnizer";
 
+    private static readonly Lock _searchLock = new();
+
     /// <summary>
     /// Searches the specified list for a columnizer whose name matches the provided value using an ordinal string
     /// comparison.
@@ -130,27 +132,21 @@ public static class ColumnizerPicker
     }
 
     /// <summary>
-    /// Selects a more suitable columnizer for the specified file, if one is available.
+    /// Searches the most appropriate columnizer and returns an independent instance of it.
     /// </summary>
-    /// <param name="fileName">The path of the file for which to determine a better columnizer.</param>
-    /// <param name="logFileReader">A callback interface used to read log file lines for columnizer evaluation.</param>
-    /// <param name="logLineColumnizer">The current columnizer in use for the file. Cannot be null.</param>
-    /// <param name="list">A list of available columnizers to consider when searching for a better match.</param>
-    /// <returns>A columnizer that is better suited for the specified file than the current one, or null if no better columnizer
-    /// is found.</returns>
-    public static ILogLineMemoryColumnizer FindBetterMemoryColumnizer (
-        string fileName,
-        IAutoLogLineMemoryColumnizerCallback logFileReader,
-        ILogLineMemoryColumnizer logLineColumnizer,
-        IList<ILogLineMemoryColumnizer> list)
+    /// <remarks>Some columnizers store the detected column layout in the registered instance while they are asked for
+    /// their priority. Only one search runs at a time, so that files opened together don't get each other's layout.</remarks>
+    /// <param name="fileName">The path of the file for which to determine the columnizer.</param>
+    /// <param name="logFileReader">A callback used to retrieve sample log lines, or null to use only the file name.</param>
+    /// <param name="list">A list of available columnizers to consider. Cannot be null.</param>
+    /// <param name="directory">The directory path from which to load the configuration for the new columnizer instance.</param>
+    /// <returns>A new instance of the best columnizer with the detected layout.</returns>
+    public static ILogLineMemoryColumnizer FindNewMemoryColumnizer (string fileName, IAutoLogLineMemoryColumnizerCallback logFileReader, IList<ILogLineMemoryColumnizer> list, string directory)
     {
-        ArgumentNullException.ThrowIfNull(logLineColumnizer, nameof(logLineColumnizer));
-
-        var newColumnizer = FindMemoryColumnizer(fileName, logFileReader, list);
-
-        return newColumnizer.GetType().Equals(logLineColumnizer.GetType())
-            ? null
-            : newColumnizer;
+        lock (_searchLock)
+        {
+            return CloneFoundMemoryColumnizer(FindMemoryColumnizer(fileName, logFileReader, list), directory);
+        }
     }
 
     /// <summary>

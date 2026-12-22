@@ -444,6 +444,18 @@ Main interface for columnizer plugins.
 - `DateTime GetTimestamp(...)` - Extract timestamp
 - ... (see ColumnizerLib for complete reference)
 
+#### Settings that change the loaded lines (`IPreProcessColumnizerMemory.IsReloadRequired`)
+
+A columnizer that hides or changes lines in `PreProcessLine` can override
+`IsReloadRequired`. Return `true` when the settings have changed since the
+instance got its first line and the lines have to be read again. LogExpert asks
+after the settings were changed and `LoadConfig()` was called, and then loads the
+file again with a new instance. `PreProcessLine` can be called again for a line
+that is not in memory any more, so do not reset the value there.
+
+The member has a default implementation that returns `false`. Existing plugins do
+not need to be changed or recompiled.
+
 #### Optional marker snapshots (`IColumnizerSnapshotMemory`)
 
 A columnizer implementing `ILogLineMemoryColumnizer` can also implement

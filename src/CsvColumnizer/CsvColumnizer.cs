@@ -31,9 +31,14 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
     // if CSV is detected to be 'invalid' the columnizer will behave like a default columnizer
     private bool _isValidCsv;
 
+    // The settings that decide which lines are hidden, as they were when this instance got its first line.
+    private (bool HasFieldNames, char CommentChar, int MinColumns, string ChosenDelimiter)? _loadedLineSettings;
+
     #endregion
 
     #region Public methods
+
+    public bool IsReloadRequired => _loadedLineSettings != null && _loadedLineSettings != GetLineSettings();
 
     public string PreProcessLine (string logLine, int lineNum, int realLineNum)
     {
@@ -52,21 +57,19 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
     {
         if (realLineNum == 0)
         {
+            _loadedLineSettings ??= GetLineSettings(); // the line is read again when it isn't in memory any more
+
             // Auto-detect delimiter from the first line
             AutoDetectDelimiter(logLine);
 
             // store for later field names and field count retrieval
             _firstLine = new CsvLogLine(logLine, 0);
 
-            if (_config != null && _config.MinColumns > 0)
+            if (_config != null && _config.MinColumns > 0 && CountFields(logLine.ToString()) < _config.MinColumns)
             {
-                using CsvReader csv = new(new StringReader(logLine.ToString()), _config.ReaderConfiguration);
-                if (csv.Parser.Count < _config.MinColumns)
-                {
-                    // on invalid CSV don't hide the first line from LogExpert, since the file will be displayed in plain mode
-                    _isValidCsv = false;
-                    return logLine;
-                }
+                // on invalid CSV don't hide the first line from LogExpert, since the file will be displayed in plain mode
+                _isValidCsv = false;
+                return logLine;
             }
 
             _isValidCsv = true;
@@ -250,6 +253,7 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
         {
             CommentChar = _config.CommentChar,
             DelimiterChar = _config.DelimiterChar,
+            ChosenDelimiter = _config.ChosenDelimiter,
             EscapeChar = _config.EscapeChar,
             HasFieldNames = _config.HasFieldNames,
             MinColumns = _config.MinColumns,
@@ -284,10 +288,16 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
             DetectDelimiterFromFile(callback);
         }
 
+        var shownDelimiter = _config.DelimiterChar;
         CsvColumnizerConfigDlg dlg = new(_config);
 
         if (dlg.ShowDialog() == DialogResult.OK)
         {
+            if (_config.DelimiterChar != shownDelimiter)
+            {
+                _config.ChosenDelimiter = _config.DelimiterChar;
+            }
+
             _config.VersionBuild = Assembly.GetExecutingAssembly().GetName().Version.Build;
 
             using (StreamWriter sw = new(fileInfo.Create()))
@@ -369,6 +379,12 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
             return;
         }
 
+        if (!string.IsNullOrEmpty(_config.ChosenDelimiter) && lineContent.Span.Contains(_config.ChosenDelimiter, StringComparison.Ordinal))
+        {
+            UseDelimiter(_config.ChosenDelimiter);
+            return;
+        }
+
         try
         {
             var autoDetectedConfig = new CsvHelper.Configuration.CsvConfiguration(CultureInfo.InvariantCulture)
@@ -380,17 +396,25 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
             using CsvReader csv = new(new StringReader(lineContent.ToString()), autoDetectedConfig);
             _ = csv.Read();
 
-            var detectedDelimiter = csv.Parser.Delimiter;
-
-            if (detectedDelimiter != _config.DelimiterChar)
-            {
-                _config.DelimiterChar = detectedDelimiter;
-                _config.ConfigureReaderConfiguration();
-            }
+            UseDelimiter(csv.Parser.Delimiter);
         }
         catch (CsvHelperException)
         {
             // If detection fails, keep the current config delimiter
+        }
+    }
+
+    private (bool HasFieldNames, char CommentChar, int MinColumns, string ChosenDelimiter) GetLineSettings ()
+    {
+        return (_config.HasFieldNames, _config.CommentChar, _config.MinColumns, _config.ChosenDelimiter);
+    }
+
+    private void UseDelimiter (string delimiter)
+    {
+        if (delimiter != _config.DelimiterChar)
+        {
+            _config.DelimiterChar = delimiter;
+            _config.ConfigureReaderConfiguration();
         }
     }
 
@@ -401,6 +425,18 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
     {
         using CsvReader csv = new(new StringReader(line), _config.ReaderConfiguration);
         return csv.Read() ? csv.Parser.Record : null;
+    }
+
+    private int CountFields (string line)
+    {
+        try
+        {
+            return ReadFields(line)?.Length ?? 0;
+        }
+        catch (CsvHelperException)
+        {
+            return 0;
+        }
     }
 
     private ColumnizedLogLine SplitCsvLine (ILogLineMemory line)
