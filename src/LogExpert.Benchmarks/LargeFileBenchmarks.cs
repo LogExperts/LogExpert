@@ -139,7 +139,7 @@ public class LargeFileBenchmarks
     private static int Filter (LogfileReader reader)
     {
         var callback = new ColumnizerCallback(new LineSource(reader));
-        return Task.Run(() => new ParallelFilterEngine().Run(new FilterParams { SearchText = "exception" }, callback, CancellationToken.None)).Result.HitLines.Count;
+        return Task.Run(() => CreateFilterEngine(reader).Run(new FilterParams { SearchText = "exception" }, callback, CancellationToken.None)).Result.HitLines.Count;
     }
 
     private static async Task<int> MarkHighlights (LogfileReader reader)
@@ -162,10 +162,14 @@ public class LargeFileBenchmarks
     // To measure a version without parallel scans, copy this file there and put "#define BASELINE" on its first line.
     private static LineVisibilityTracker CreateTracker (LogfileReader reader) => new(reader.GetLogLineMemory, ((IBufferPinning)reader).PinRange);
 
+    private static ParallelFilterEngine CreateFilterEngine (LogfileReader _) => new();
+
     private static List<Bookmark> ScanBookmarks (LogfileReader reader, string file) =>
         HighlightBookmarkScanner.Scan(reader.LineCount, reader.GetLogLineMemory, [new HighlightEntry { SearchText = "FATAL", IsSetBookmark = true }], file);
 #else
     private static LineVisibilityTracker CreateTracker (LogfileReader reader) => new(reader.GetLogLineMemory, ((IBufferPinning)reader).PinRange, () => reader);
+
+    private static ParallelFilterEngine CreateFilterEngine (LogfileReader reader) => new(reader);
 
     private static List<Bookmark> ScanBookmarks (LogfileReader reader, string file) =>
         HighlightBookmarkScanner.Scan(reader.LineCount, reader.GetLogLineMemory, [new HighlightEntry { SearchText = "FATAL", IsSetBookmark = true }], file, scanner: reader);

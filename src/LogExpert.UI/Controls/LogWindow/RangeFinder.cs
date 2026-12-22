@@ -85,6 +85,7 @@ internal class RangeFinder (FilterParams filterParams, ColumnizerCallback callba
 
         range.StartLine = lineNum;
         _filterParams.IsRangeSearch = true;
+        _ = Util.TestFilterCondition(_filterParams, line, callback); // remembers the line: repeated, it does not end the range
         _filterParams.IsInRange = true;
         lineNum++;
 

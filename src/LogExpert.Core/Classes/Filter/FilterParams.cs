@@ -11,16 +11,19 @@ using Newtonsoft.Json;
 
 namespace LogExpert.Core.Classes.Filter;
 
-// TODO: Convert LastLine to ReadOnlyMemory<char> as part of memory optimization effort
-// This will eliminate string allocations in TestFilterCondition and improve performance.
-// Will require updating all callers that currently expect string type.
-// Related to: ReadOnlyMemory migration in columnizers
 [Serializable]
 public class FilterParams : ICloneable
 {
     #region Fields
     //public List<string> historyList = new List<string>();
     //public List<string> rangeHistoryList = new List<string>();
+
+    // Text of the last tested line. A copy, because the buffer of the line is reused; -1 before the first line.
+    [NonSerialized]
+    private char[] _lastLine = [];
+
+    [NonSerialized]
+    private int _lastLineLength = -1;
 
     #endregion
 
@@ -74,15 +77,15 @@ public class FilterParams : ICloneable
 
     [JsonIgnore]
     [field: NonSerialized]
-    public string LastLine { get; set; } = string.Empty;
-
-    [JsonIgnore]
-    [field: NonSerialized]
     public Dictionary<int, ReadOnlyMemory<char>> LastNonEmptyCols { get; set; } = [];
 
     [JsonIgnore]
     [field: NonSerialized]
     public bool LastResult { get; set; }
+
+    // Whether the result for a line depends on the lines before it, so that they must be tested in order.
+    [JsonIgnore]
+    internal bool NeedsLinesInOrder => IsRangeSearch || (ColumnRestrict && EmptyColumnUsePrev);
 
     ///Returns RangeSearchText.ToUpperInvariant
     [JsonIgnore]
@@ -118,11 +121,23 @@ public class FilterParams : ICloneable
         return newParams;
     }
 
+    // A copy for one filtering thread. Threads that share a Regex compete for its cached matcher, which made regex
+    // filters two to three times slower.
+    internal FilterParams CloneForThread ()
+    {
+        var clone = CloneWithCurrentColumnizer();
+        clone.Regex = CopyOf(Regex);
+        clone.RangeRex = CopyOf(RangeRex);
+        return clone;
+
+        static Regex CopyOf (Regex regex) => regex == null ? null : new Regex(regex.ToString(), regex.Options, regex.MatchTimeout);
+    }
+
     // call after deserialization!
     public void Init ()
     {
         LastNonEmptyCols = [];
-        LastLine = string.Empty;
+        ForgetLastLine();
     }
 
     // Reset before a new search
@@ -130,6 +145,23 @@ public class FilterParams : ICloneable
     {
         LastNonEmptyCols.Clear();
         IsInRange = false;
+        ForgetLastLine();
+    }
+
+    internal bool IsLastLine (ReadOnlySpan<char> line)
+    {
+        return line.Length == _lastLineLength && line.SequenceEqual(_lastLine.AsSpan(0, _lastLineLength));
+    }
+
+    internal void RememberLastLine (ReadOnlySpan<char> line)
+    {
+        if (_lastLine.Length < line.Length)
+        {
+            _lastLine = new char[line.Length * 2];
+        }
+
+        line.CopyTo(_lastLine);
+        _lastLineLength = line.Length;
     }
 
     public void CreateRegex ()
@@ -151,7 +183,9 @@ public class FilterParams : ICloneable
     /// <returns></returns>
     public FilterParams Clone ()
     {
-        return (FilterParams)MemberwiseClone();
+        var clone = (FilterParams)MemberwiseClone();
+        clone.Init();
+        return clone;
     }
 
     /// <summary>
@@ -161,6 +195,13 @@ public class FilterParams : ICloneable
     object ICloneable.Clone ()
     {
         return Clone();
+    }
+
+    // With a new buffer: a clone must not write to that of the original.
+    private void ForgetLastLine ()
+    {
+        _lastLine = [];
+        _lastLineLength = -1;
     }
 
     #endregion

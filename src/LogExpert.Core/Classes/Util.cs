@@ -71,20 +71,17 @@ public static class Util
         ArgumentNullException.ThrowIfNull(filterParams, nameof(filterParams));
         ArgumentNullException.ThrowIfNull(logLine, nameof(logLine));
 
-        // TODO: Once FilterParams.LastLine is converted to ReadOnlyMemory<char>, this can be simplified to:
-        // if (MemoryExtensions.Equals(filterParams.LastLine.Span, logLine.FullLine.Span, StringComparison.OrdinalIgnoreCase))
-        if (MemoryExtensions.Equals(filterParams.LastLine.AsSpan(), logLine.FullLine.Span, StringComparison.OrdinalIgnoreCase))
+        // A repeated line does not start or end a range again.
+        if (filterParams.IsRangeSearch && filterParams.IsLastLine(logLine.FullLine.Span))
         {
             return filterParams.LastResult;
         }
 
         var match = TestFilterMatch(filterParams, logLine, columnizerCallback);
 
-        // TODO: This ToString() allocation will be eliminated when LastLine becomes ReadOnlyMemory<char>
-        filterParams.LastLine = logLine.FullLine.ToString();
-
         if (filterParams.IsRangeSearch)
         {
+            filterParams.RememberLastLine(logLine.FullLine.Span);
             if (!filterParams.IsInRange)
             {
                 if (match)
@@ -567,7 +564,12 @@ public static class Util
                     }
                     else
                     {
-                        filterParams.LastNonEmptyCols[colIndex] = columns.ColumnValues[colIndex].FullValue;
+                        if (filterParams.EmptyColumnUsePrev)
+                        {
+                            // A copy, because the buffer of the line is reused.
+                            filterParams.LastNonEmptyCols[colIndex] = columns.ColumnValues[colIndex].FullValue.ToArray();
+                        }
+
                         if (TestMatchSub(filterParams, columns.ColumnValues[colIndex].FullValue, normalizedSearchText.AsSpan(), searchText.AsSpan(), rex, filterParams.ExactColumnMatch))
                         {
                             found = true;

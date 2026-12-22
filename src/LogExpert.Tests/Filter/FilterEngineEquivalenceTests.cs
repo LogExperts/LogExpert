@@ -67,9 +67,8 @@ public class FilterEngineEquivalenceTests
     }
 
     /// <summary>
-    /// Range filter (begin/end markers) spanning parallel chunk boundaries: begin at 2, end at 12,
-    /// chunks of 5. The worker owning the begin marker must overrun its chunk while in range; the
-    /// mid-range workers see no marker and contribute nothing; the merge yields the serial range.
+    /// Range filter (begin/end markers) from 2 to 12, across the parallel chunk boundaries at 5 and 10. A worker that starts
+    /// inside the range would not know about it, so the parallel engine filters ranges in order.
     /// </summary>
     [TestCaseSource(nameof(Engines))]
     public void Run_RangeFilterSpanningChunkBoundary_MatchesSerialOutput (IFilterEngine engine)
@@ -91,6 +90,39 @@ public class FilterEngineEquivalenceTests
             Assert.That(run.HitLines, Is.EqualTo(Enumerable.Range(2, 11)));
             Assert.That(run.ResultLines, Is.EqualTo(Enumerable.Range(2, 11)));
         });
+    }
+
+    [TestCaseSource(nameof(Engines))]
+    public void Run_InvertedRangeSpanningChunkBoundary_HasOnlyTheLinesOutside (IFilterEngine engine)
+    {
+        var callback = CallbackOf([.. Enumerable.Range(0, 20).Select(i => i == 2 ? "BEGIN" : i == 12 ? "END" : $"ok{i}")]);
+        var filterParams = ParamsOf("BEGIN");
+        filterParams.IsRangeSearch = true;
+        filterParams.RangeSearchText = "END";
+        filterParams.IsInvert = true;
+
+        var run = engine.Run(filterParams, callback, CancellationToken.None);
+
+        Assert.That(run.HitLines, Is.EqualTo([0, 1, .. Enumerable.Range(13, 7)]));
+    }
+
+    /// <summary>Lines 3 to 11 have an empty column, as in a stack trace: they take the content of line 2, also after a chunk boundary.</summary>
+    [TestCaseSource(nameof(Engines))]
+    public void Run_EmptyColumnUsesPreviousContent_AcrossChunkBoundaries (IFilterEngine engine)
+    {
+        var callback = CallbackOf([.. Enumerable.Range(0, 20).Select(i => i == 2 ? "ERROR" : i is > 2 and < 12 ? "" : $"ok{i}")]);
+        var columnizer = new Mock<ILogLineMemoryColumnizer>();
+        _ = columnizer.Setup(c => c.SplitLine(It.IsAny<ILogLineMemoryColumnizerCallback>(), It.IsAny<ILogLineMemory>()))
+            .Returns((ILogLineMemoryColumnizerCallback _, ILogLineMemory line) => new ColumnizedLogLine { LogLine = line, ColumnValues = [new Column { FullValue = line.FullLine }] });
+        var filterParams = ParamsOf("ERROR");
+        filterParams.ColumnRestrict = true;
+        filterParams.EmptyColumnUsePrev = true;
+        filterParams.ColumnList.Add(0);
+        filterParams.CurrentColumnizer = columnizer.Object;
+
+        var run = engine.Run(filterParams, callback, CancellationToken.None);
+
+        Assert.That(run.HitLines, Is.EqualTo(Enumerable.Range(2, 10)));
     }
 
     /// <summary>

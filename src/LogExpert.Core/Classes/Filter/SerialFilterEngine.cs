@@ -21,7 +21,7 @@ public class SerialFilterEngine : IFilterEngine
         ArgumentNullException.ThrowIfNull(callback);
 
         // Snapshot: the caller may mutate its instance (filter panel edits) while the run executes.
-        var snapshot = filterParams.CloneWithCurrentColumnizer();
+        var snapshot = filterParams.CloneForThread();
         snapshot.Reset();
 
         // Snapshot: lines appended during the run belong to the tail path.
@@ -70,22 +70,16 @@ public class SerialFilterEngine : IFilterEngine
     }
 
     /// <summary>
-    /// Materializes the run result under the engine contract: results and hits sorted ascending,
-    /// duplicates removed; history kept in accumulation order (it is dedup-window state, not output).
+    /// Materializes the run result. One pass in line order already gives sorted, duplicate-free hits and results,
+    /// as the engine contract demands.
     /// </summary>
     private static FilterRun Snapshot (FilterAccumulator accumulator, FilterRunOutcome outcome, Exception error = null)
     {
         return new FilterRun(
-            Normalize(accumulator.ResultLines),
-            Normalize(accumulator.HitLines),
+            [.. accumulator.ResultLines],
+            [.. accumulator.HitLines],
             [.. accumulator.History],
             outcome,
             error);
-    }
-
-    private static List<int> Normalize (IList<int> lines)
-    {
-        var normalized = new List<int>(new SortedSet<int>(lines));
-        return normalized;
     }
 }
