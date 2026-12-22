@@ -30,13 +30,6 @@ Local checks that CI also runs:
 
 Testing: TDD for bug fixes (failing test first). Then run the **full suite**, not only the new test; timing and filesystem tests can pass alone and fail together.
 
-### Known flaky UI tests (on `Development` as of 2026-09-26, @ d9845e24)
-
-Don't chase these as regressions; check whether they're fixed before relying on this.
-
-- `MarkerWindowTests.InactiveWindow_KeepsItsOwnSearchWhenAnotherWindowSearches` **hangs** the test host (0 % CPU, a LogExpert window left open) in about 1/3 to 1/2 of runs when another LogTabWindow test runs before it in the same process. It passes alone.
-- Run UI tests with `--blame-hang --blame-hang-timeout 90s --blame-hang-dump-type none` so a hang names the test. For a clean full run, add `--filter "FullyQualifiedName!~InactiveWindow_KeepsItsOwnSearch"`.
-
 ## Code style and review
 
 - `src/.editorconfig` is the source of truth for formatting and analyzer severities. Match it; don't override it.
