@@ -1106,6 +1106,9 @@
   <data name="LogTabWindow_UI_ToolStripMenuItem_columnizerToolStripMenuItem" xml:space="preserve">
     <value>列分隔器...</value>
   </data>
+  <data name="LogTabWindow_UI_ToolStripMenuItem_configureColumnizerToolStripMenuItem" xml:space="preserve">
+    <value>配置当前列分隔器...</value>
+  </data>
   <data name="LogTabWindow_UI_ToolStripMenuItem_hilightingToolStripMenuItem" xml:space="preserve">
     <value>高亮与触发器...</value>
   </data>

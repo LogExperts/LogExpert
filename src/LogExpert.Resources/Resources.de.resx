@@ -1148,6 +1148,9 @@ Ein ausgewähltes Tool erscheint in der Iconbar. Alle anderen verfügbaren Tools
   <data name="LogTabWindow_UI_ToolStripMenuItem_columnizerToolStripMenuItem" xml:space="preserve">
 		<value>Columnizer...</value>
 	</data>
+  <data name="LogTabWindow_UI_ToolStripMenuItem_configureColumnizerToolStripMenuItem" xml:space="preserve">
+		<value>Aktiven Columnizer konfigurieren...</value>
+	</data>
   <data name="LogTabWindow_UI_ToolStripMenuItem_optionToolStripMenuItem" xml:space="preserve">
 		<value>Optionen</value>
 	</data>

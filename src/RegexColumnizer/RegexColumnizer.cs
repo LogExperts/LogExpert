@@ -452,7 +452,7 @@ public abstract class BaseRegexColumnizer : ILogLineMemoryColumnizer, IColumnize
             }
         }
 
-        string filePath = Path.Join(configDir, $"{name}Columnizer.json");
+        string filePath = GetConfigFileJSON(configDir);
 
         _config ??= new RegexColumnizerConfig
         {
