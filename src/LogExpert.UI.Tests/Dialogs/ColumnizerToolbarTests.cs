@@ -60,6 +60,12 @@ public sealed class ColumnizerToolbarTests : IDisposable
         _ = PluginRegistry.PluginRegistry.Create(_directory, 50);
         Register(new ReloadingColumnizer());
         Register(new AutoColumnizer());
+        Register(new ConfigurableColumnizer());
+        foreach (var columnizer in PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.OfType<ConfigurableColumnizer>())
+        {
+            columnizer.LoadConfig(_directory); // forgets the name another test has set
+        }
+
         Application.ThreadException += OnUiException;
     }
 
@@ -126,7 +132,7 @@ public sealed class ColumnizerToolbarTests : IDisposable
         // WinForms handles it like the Down and Enter keys.
         Button.AccessibilityObject.DoDefaultAction();
 
-        Assert.That(Button.DropDownItems, Has.Count.EqualTo(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Count));
+        Assert.That(Rows(), Has.Length.EqualTo(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Count));
     }
 
     [Test]
@@ -232,6 +238,109 @@ public sealed class ColumnizerToolbarTests : IDisposable
         row.PerformClick();
 
         Assert.That(_window!.CurrentLogWindow.CurrentColumnizer, Is.TypeOf<DefaultLogfileColumnizer>());
+    }
+
+    [Test]
+    public void ConfigureRow_IsDisabled_WhenTheActiveColumnizerHasNoSettings ()
+    {
+        Open(_firstFile);
+        Assert.That(ConfigureRow().Enabled, Is.False);
+
+        Pick(ConfigurableColumnizer.NAME);
+        Assert.That(ConfigureRow().Enabled, Is.True);
+    }
+
+    [Test]
+    public void ConfigureRow_AppliesTheNewSettings_ToEveryFileWithTheColumnizerAndToTheList ()
+    {
+        const string CONFIGURED = "Configurable (My app)";
+        Open(_firstFile, _secondFile);
+        var active = _window!.CurrentLogWindow;
+        var other = Windows().Single(log => log != active);
+        Pick(ConfigurableColumnizer.NAME);
+        other.Activate();
+        PumpUntil(() => Button.Text == _defaultName);
+        Pick(ConfigurableColumnizer.NAME);
+
+        ConfigureRow().PerformClick();
+        PumpUntil(() => Button.Text == CONFIGURED);
+
+        Assert.That(active.CurrentColumnizer.GetCustomName(), Is.EqualTo("My app"));
+        Pick(_defaultName);
+        Assert.That(OpenList().Select(row => row.Text), Has.One.EqualTo(CONFIGURED));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SettingsFromTheColumnizerDialog_ReachEveryFileWithTheColumnizer (bool applyToAll)
+    {
+        Open(_firstFile, _secondFile);
+        foreach (var log in Windows())
+        {
+            log.ForceColumnizer(new ConfigurableColumnizer());
+        }
+
+        using var timer = new System.Windows.Forms.Timer { Interval = 50 };
+        timer.Tick += (_, _) =>
+        {
+            if (Application.OpenForms["FilterSelectorForm"] is { } dialog)
+            {
+                timer.Stop();
+                try
+                {
+                    ((Button)dialog.Controls["configButton"]!).PerformClick();
+                    ((CheckBox)dialog.Controls["applyToAllCheckBox"]!).Checked = applyToAll;
+                    ((Button)dialog.Controls["okButton"]!).PerformClick();
+                }
+                catch
+                {
+                    dialog.Close(); // an open window would block the test run
+                    throw;
+                }
+            }
+        };
+        timer.Start();
+
+        _window!.MainMenuStrip!.Items.Find("columnizerToolStripMenuItem", true).Single().PerformClick();
+
+        Assert.That(Windows().Select(log => log.CurrentColumnizer.GetCustomName()), Is.All.EqualTo("My app"));
+        Assert.That(OpenList().Select(row => row.Text), Has.One.EqualTo("Configurable (My app)"));
+    }
+
+    // Without session, history and mask, a reload searches the best columnizer again.
+    [Test]
+    public void ColumnizerFoundByAReload_KeepsItsDetectedColumnsAndTimeShift ()
+    {
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 100).Select(line => $"2022-03-21 11:34:34.505[one][two][three][four][five][six]Message {line}"));
+        Open(_firstFile);
+        var log = _window!.CurrentLogWindow;
+
+        log.Reload();
+        PumpUntil(() => !log.IsLoading && Button.Enabled);
+        var found = log.CurrentColumnizer;
+        Assert.That(found, Is.TypeOf<SquareBracketColumnizer>());
+        Assert.That(found.GetColumnNames(), Has.Length.EqualTo(9).And.Contains("Date").And.Contains("Time"));
+        Assert.That(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers, Has.None.SameAs(found));
+
+        found.SetTimeOffset(1_000);
+        log.Reload();
+        PumpUntil(() => !log.IsLoading && Button.Enabled);
+
+        Assert.That(log.CurrentColumnizer.GetColumnNames(), Has.Length.EqualTo(9));
+        Assert.That(log.CurrentColumnizer.GetTimeOffset(), Is.EqualTo(1_000));
+    }
+
+    // The CSV columnizer keeps the column names of the file it has loaded.
+    [Test]
+    public void AutomaticallyFoundColumnizer_IsNotSharedBetweenFiles ()
+    {
+        _ = Directory.CreateDirectory(Path.Join(_directory, "other"));
+        Open(CreateFile(ReloadingColumnizer.BEST_FOR), CreateFile(Path.Join("other", ReloadingColumnizer.BEST_FOR)));
+
+        var columnizers = Windows().Select(log => log.CurrentColumnizer).ToArray();
+
+        Assert.That(columnizers, Is.All.TypeOf<ReloadingColumnizer>());
+        Assert.That(columnizers[0], Is.Not.SameAs(columnizers[1]));
     }
 
     [Test]
@@ -341,7 +450,15 @@ public sealed class ColumnizerToolbarTests : IDisposable
     {
         Button.ShowDropDown();
         Button.HideDropDown();
-        return [.. Button.DropDownItems.OfType<ToolStripMenuItem>()];
+        return Rows();
+    }
+
+    private ToolStripMenuItem[] Rows () => [.. Button.DropDownItems.OfType<ToolStripMenuItem>().Where(row => row.Tag is ILogLineMemoryColumnizer)];
+
+    private ToolStripItem ConfigureRow ()
+    {
+        _ = OpenList();
+        return Button.DropDownItems["configureColumnizerToolStripMenuItem"]!;
     }
 
     private void Pick (string name)
@@ -377,6 +494,31 @@ public sealed class ColumnizerToolbarTests : IDisposable
         public const string NAME = "Auto Columnizer";
 
         string ILogLineMemoryColumnizer.GetName () => NAME;
+
+        string ILogLineMemoryColumnizer.GetCustomName () => NAME;
+    }
+
+    private sealed class ConfigurableColumnizer : TimestampColumnizer, ILogLineMemoryColumnizer, IColumnizerConfiguratorMemory
+    {
+        public const string NAME = "Configurable";
+
+        private string _customName = NAME;
+
+        string ILogLineMemoryColumnizer.GetName () => NAME;
+
+        string ILogLineMemoryColumnizer.GetCustomName () => _customName;
+
+        public void Configure (ILogLineMemoryColumnizerCallback callback, string configDir)
+        {
+            File.WriteAllText(Path.Join(configDir, NAME), "My app");
+            LoadConfig(configDir);
+        }
+
+        public void LoadConfig (string configDir)
+        {
+            var fileName = Path.Join(configDir, NAME);
+            _customName = File.Exists(fileName) ? File.ReadAllText(fileName) : NAME;
+        }
     }
 
     private sealed class ReloadingColumnizer : TimestampColumnizer, ILogLineMemoryColumnizer, IPreProcessColumnizerMemory, IColumnizerPriorityMemory
@@ -385,6 +527,8 @@ public sealed class ColumnizerToolbarTests : IDisposable
         public const string BEST_FOR = "reloading.log";
 
         string ILogLineMemoryColumnizer.GetName () => NAME;
+
+        string ILogLineMemoryColumnizer.GetCustomName () => NAME;
 
         Priority IColumnizerPriorityMemory.GetPriority (string fileName, IEnumerable<ILogLineMemory> samples)
         {

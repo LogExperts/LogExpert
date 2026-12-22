@@ -1235,6 +1235,9 @@ Checked tools will appear in the icon bar. All other tools are available in the 
   <data name="LogTabWindow_UI_ToolStripMenuItem_columnizerToolStripMenuItem" xml:space="preserve">
         <value>Columnizer...</value>
     </data>
+  <data name="LogTabWindow_UI_ToolStripMenuItem_configureColumnizerToolStripMenuItem" xml:space="preserve">
+        <value>Configure active columnizer...</value>
+    </data>
   <data name="LogTabWindow_UI_ToolStripMenuItem_hilightingToolStripMenuItem" xml:space="preserve">
         <value>Highlighting and triggers...</value>
     </data>

@@ -2591,6 +2591,15 @@ namespace LogExpert {
         }
         
         /// <summary>
+        ///   查找类似 Configure active columnizer... 的本地化字符串。
+        /// </summary>
+        public static string LogTabWindow_UI_ToolStripMenuItem_configureColumnizerToolStripMenuItem {
+            get {
+                return ResourceManager.GetString("LogTabWindow_UI_ToolStripMenuItem_configureColumnizerToolStripMenuItem", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Configure... 的本地化字符串。
         /// </summary>
         public static string LogTabWindow_UI_ToolStripMenuItem_configureToolStripMenuItem {

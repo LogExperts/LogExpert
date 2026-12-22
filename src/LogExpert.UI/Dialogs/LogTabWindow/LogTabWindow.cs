@@ -1158,7 +1158,25 @@ internal partial class LogTabWindow : Form, ILogTabWindow
 
     private static string GetColumnizerMenuText (ILogLineMemoryColumnizer columnizer)
     {
-        return columnizer.GetName().Replace("&", "&&", StringComparison.Ordinal);
+        var name = columnizer.GetName();
+        var customName = columnizer.GetCustomName();
+        var text = string.IsNullOrWhiteSpace(customName) || customName == name ? name : $"{name} ({customName})";
+        return text.Replace("&", "&&", StringComparison.Ordinal);
+    }
+
+    private void ApplyColumnizerConfig (Type columnizerType)
+    {
+        // Every file has its own instance. The registered one provides the name in the toolbar list.
+        foreach (var columnizer in PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Where(columnizer => columnizer.GetType() == columnizerType))
+        {
+            (columnizer as IColumnizerConfiguratorMemory)?.LoadConfig(ConfigManager.ActiveConfigDir);
+        }
+
+        foreach (var logWindow in _tabController.GetAllWindows().Where(logWindow => logWindow.CurrentColumnizer.GetType() == columnizerType))
+        {
+            (logWindow.CurrentColumnizer as IColumnizerConfiguratorMemory)?.LoadConfig(ConfigManager.ActiveConfigDir);
+            logWindow.ColumnizerConfigChanged();
+        }
     }
 
     [SupportedOSPlatform("windows")]
@@ -1961,39 +1979,15 @@ internal partial class LogTabWindow : Form, ILogTabWindow
 
         if (res == DialogResult.OK)
         {
-            if (form.ApplyToAll)
+            if (form.IsConfigPressed)
             {
-                foreach (var logWindow in _tabController.GetAllWindows())
-                {
-                    if (logWindow.CurrentColumnizer.GetType() != form.SelectedColumnizer.GetType())
-                    {
-                        //logWindow.SetColumnizer(form.SelectedColumnizer);
-                        _ = logWindow.Invoke(logWindow.ForceColumnizer, form.SelectedColumnizer);
-                        SetColumnizerHistoryEntry(logWindow.FileName, logWindow.CurrentColumnizer);
-                    }
-                    else
-                    {
-                        if (form.IsConfigPressed)
-                        {
-                            logWindow.ColumnizerConfigChanged();
-                        }
-                    }
-                }
+                ApplyColumnizerConfig(form.SelectedColumnizer.GetType());
             }
-            else
-            {
-                ChangeColumnizer(CurrentLogWindow, form.SelectedColumnizer);
 
-                if (form.IsConfigPressed)
-                {
-                    foreach (var logWindow in _tabController.GetAllWindows())
-                    {
-                        if (logWindow.CurrentColumnizer.GetType() == form.SelectedColumnizer.GetType())
-                        {
-                            logWindow.ColumnizerConfigChanged();
-                        }
-                    }
-                }
+            IReadOnlyList<LogWindow.LogWindow> logWindows = form.ApplyToAll ? _tabController.GetAllWindows() : [CurrentLogWindow];
+            foreach (var logWindow in logWindows)
+            {
+                ChangeColumnizer(logWindow, form.SelectedColumnizer);
             }
         }
     }
@@ -2016,6 +2010,23 @@ internal partial class LogTabWindow : Form, ILogTabWindow
                 Tag = columnizer,
                 Checked = columnizer.GetType() == CurrentLogWindow.CurrentColumnizer.GetType()
             });
+        }
+
+        _ = rows.Add(new ToolStripSeparator());
+        _ = rows.Add(new ToolStripMenuItem(Resources.LogTabWindow_UI_ToolStripMenuItem_configureColumnizerToolStripMenuItem, null, OnConfigureColumnizerClick)
+        {
+            Name = "configureColumnizerToolStripMenuItem",
+            Enabled = CurrentLogWindow.CurrentColumnizer is IColumnizerConfiguratorMemory
+        });
+    }
+
+    private void OnConfigureColumnizerClick (object sender, EventArgs e)
+    {
+        if (toolStripDropDownButtonColumnizer.Enabled && CurrentLogWindow.CurrentColumnizer is IColumnizerConfiguratorMemory configurator)
+        {
+            CurrentLogWindow.ColumnizerCallbackObject.LineNum = CurrentLogWindow.CurrentLineNum;
+            configurator.Configure(CurrentLogWindow.ColumnizerCallbackObject, ConfigManager.ActiveConfigDir);
+            ApplyColumnizerConfig(configurator.GetType());
         }
     }
 

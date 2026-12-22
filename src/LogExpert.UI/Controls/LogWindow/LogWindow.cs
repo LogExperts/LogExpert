@@ -6274,7 +6274,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                     {
                         //_logger.Debug($"Picked new columnizer {newColumnizer.GetName()}");
 
-                        PreSelectColumnizer(newColumnizer);
+                        PreSelectColumnizer(ColumnizerPicker.CloneFoundMemoryColumnizer(newColumnizer, ConfigManager.ActiveConfigDir));
                     }
                 }
             }
@@ -6541,9 +6541,19 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     private void PreSelectColumnizer (ILogLineMemoryColumnizer columnizer)
     {
-        CurrentColumnizer = columnizer != null
-            ? (_forcedColumnizerForLoading = columnizer)
-            : (_forcedColumnizerForLoading = ColumnizerPicker.FindMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers));
+        if (columnizer == null)
+        {
+            var found = ColumnizerPicker.FindMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers);
+            columnizer = ColumnizerPicker.CloneFoundMemoryColumnizer(found, ConfigManager.ActiveConfigDir);
+
+            // A reload keeps the time shift.
+            if (columnizer.GetType() == CurrentColumnizer.GetType() && columnizer.IsTimeshiftImplemented())
+            {
+                columnizer.SetTimeOffset(CurrentColumnizer.GetTimeOffset());
+            }
+        }
+
+        CurrentColumnizer = _forcedColumnizerForLoading = columnizer;
     }
 
     public void PreSelectColumnizerByName (string columnizerName)
