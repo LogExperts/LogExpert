@@ -625,6 +625,36 @@ public sealed class HiddenLinesWindowTests : IDisposable
     }
 
     [Test]
+    public void MultiFileRollover_WhileFollowing_KeepsFollowing ([Values(3, 200)] int newLines)
+    {
+        File.WriteAllLines(_fileName + ".1", Enumerable.Range(0, 900).Select(Text));
+        File.WriteAllLines(_fileName, Enumerable.Range(900, 1000).Select(Text));
+        var log = Open();
+        var finished = false;
+        log.ProgressBarUpdate += (_, progress) => finished |= !progress.Visible;
+        log.SwitchMultiFile(true);
+        PumpUntil(() => finished);
+        var loaded = Task.Run(log.WaitForLoadingFinished);
+        PumpUntil(() => loaded.IsCompleted);
+        var grid = Grid(log);
+        PumpUntil(() => log.GatherSessionSnapshot().LineCount == 1900 && grid.RowCount == log.GatherSessionSnapshot().LineCount - log.HiddenLineCount);
+        log.FollowTailChanged(true, false);
+        Application.DoEvents();
+
+        var next = Path.Join(_directory, "next.tmp");
+        File.WriteAllLines(next, Enumerable.Range(1900, newLines).Select(Text));
+        File.Delete(_fileName + ".1");
+        File.Move(_fileName, _fileName + ".1");
+        File.Move(next, _fileName);
+        PumpUntil(() => log.GatherSessionSnapshot().LineCount == 1000 + newLines && grid.RowCount == 1000 + newLines - log.HiddenLineCount);
+        var settled = System.Diagnostics.Stopwatch.StartNew();
+        PumpUntil(() => settled.ElapsedMilliseconds > 500);
+
+        Assert.That(log.GatherSessionSnapshot().FollowTail, Is.True, "follow tail");
+        Assert.That(grid.FirstDisplayedScrollingRowIndex + grid.DisplayedRowCount(false), Is.EqualTo(grid.RowCount));
+    }
+
+    [Test]
     public void MultiFileRollover_ShiftsHiddenLinesWithTheDroppedFile ()
     {
         File.WriteAllLines(_fileName + ".1", Enumerable.Range(0, 9).Select(Text));

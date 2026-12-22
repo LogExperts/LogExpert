@@ -131,11 +131,8 @@ internal sealed class VisibleRows (DataGridView grid, LineVisibilityTracker trac
         }
 
         var shifted = Shifted(position, rolloverOffset);
-        if (host.IsFollowTail)
-        {
-            ScrollTo(shifted);
-        }
-        else
+        // While following, the callers scroll to the end. Not to the old position first: leaving the end stops following.
+        if (!host.IsFollowTail)
         {
             SelectAndScrollTo(shifted);
         }
