@@ -227,9 +227,10 @@ public class Log4jXmlColumnizer : ILogLineMemoryXmlColumnizer, IColumnizerConfig
                 var oldDateTime = DateTime.ParseExact(oldValue.ToString(), DATETIME_FORMAT, _cultureInfo);
                 var mSecsOld = oldDateTime.Ticks / TimeSpan.TicksPerMillisecond;
                 var mSecsNew = newDateTime.Ticks / TimeSpan.TicksPerMillisecond;
-                _timeOffset = (int)(mSecsNew - mSecsOld);
+                _timeOffset = checked((int)(mSecsNew - mSecsOld));
             }
-            catch (FormatException)
+            catch (Exception ex) when (ex is FormatException or
+                                             OverflowException)
             {
             }
         }

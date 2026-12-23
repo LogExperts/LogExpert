@@ -1264,7 +1264,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         TimeSpan timeSpan = new(CurrentColumnizer.GetTimeOffset() * TimeSpan.TicksPerMillisecond);
         var span = timeSpan.ToString();
         var index = span.LastIndexOf('.');
-        if (index > 0)
+        if (index > span.LastIndexOf(':')) // in "1.02:00:00" the '.' follows the days
         {
             span = span[..(index + 4)];
         }
@@ -8040,7 +8040,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                         }
 
                         var timeSpan = TimeSpan.Parse(text, CultureInfo.InvariantCulture);
-                        var diff = (int)(timeSpan.Ticks / TimeSpan.TicksPerMillisecond);
+                        var diff = checked((int)(timeSpan.Ticks / TimeSpan.TicksPerMillisecond));
                         CurrentColumnizer.SetTimeOffset(diff);
                     }
                     catch (Exception ex) when (ex is FormatException
