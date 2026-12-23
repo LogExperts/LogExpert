@@ -5,7 +5,6 @@ using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security;
-using System.Security.Principal;
 using System.Text;
 using System.Windows.Forms;
 
@@ -126,85 +125,48 @@ internal static class Program
                 var absoluteFilePaths = GenerateAbsoluteFilePaths(positionalFiles);
                 var targetLine = parseResult.GetValue(options.LineOption);
 
-                if (mutex != null)
+                if (mutex == null)
                 {
-                    // first application instance
-                    Application.EnableVisualStyles();
-                    Application.SetCompatibleTextRenderingDefault(false);
-                    var logWin = AbstractLogTabWindow.Create(
-                        absoluteFilePaths.Length > 0
-                            ? absoluteFilePaths
-                            : null,
-                        1,
-                        false,
-                        ConfigManager.Instance,
-                        targetLine);
-
-                    // first instance
-                    var wi = WindowsIdentity.GetCurrent();
-                    LogExpertProxy proxy = new(logWin);
-                    LogExpertApplicationContext context = new(proxy, logWin);
-
-                    _ = Task.Run(() => RunServerLoopAsync(pId, SendMessageToProxy, proxy, cts.Token));
-
-                    Application.Run(context);
-                }
-                else
-                {
-                    var counter = 3;
-                    Exception errMsg = null;
-                    bool ipcSucceeded = false;
-
-                    var settings = ConfigManager.Instance.Settings;
-                    while (counter > 0)
+                    var command = SerializeCommandIntoNonFormattedJSON(absoluteFilePaths, ConfigManager.Instance.Settings.Preferences.AllowOnlyOneInstance, targetLine);
+                    try
                     {
-                        try
-                        {
-                            var wi = WindowsIdentity.GetCurrent();
-                            var command = SerializeCommandIntoNonFormattedJSON(absoluteFilePaths, settings.Preferences.AllowOnlyOneInstance, targetLine);
-                            SendCommandToServer(pId, command);
-                            ipcSucceeded = true;
-                            break;
-                        }
-                        catch (Exception ex) when (ex is ArgumentNullException
-                                                       or ArgumentOutOfRangeException
-                                                       or ArgumentException
-                                                       or SecurityException)
-                        {
-                            _logger.Error($"IpcClientChannel error: {ex}");
-                            errMsg = ex;
-                            counter--;
-
-                            if (counter > 0)
-                            {
-                                Task.Delay(500).Wait();
-                            }
-                        }
+                        SendCommandToServer(pId, command);
+                        _logger.Info("Files sent to existing instance via IPC, exiting");
+                        return;
                     }
-
-                    // Handle IPC failure
-                    if (!ipcSucceeded)
+                    catch (Exception ex) when (ex is TimeoutException
+                                                   or IOException
+                                                   or UnauthorizedAccessException)
                     {
-                        _logger.Error($"IpcClientChannel error, giving up: {errMsg}");
-
-                        // Show error, then create new instance (fallback)
+                        _logger.Error($"Cannot reach the first instance, opening a separate window: {ex}");
                         _ = MessageBox.Show(
-                            string.Format(CultureInfo.InvariantCulture, Resources.Program_UI_Error_Pipe_CannotConnectToFirstInstance, errMsg),
+                            string.Format(CultureInfo.InvariantCulture, Resources.Program_UI_Error_Pipe_CannotConnectToFirstInstance, ex.Message),
                             Resources.LogExpert_Common_UI_Title_LogExpert,
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Warning);
-
-                        _logger.Warn("IPC failed, creating new instance as fallback");
-                        // Fall through to create new instance
-                    }
-                    else
-                    {
-                        // IPC succeeded - exit this instance
-                        _logger.Info("Files sent to existing instance via IPC, exiting");
-                        cts.Cancel();
-                        return;
                     }
                 }
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                var logWin = AbstractLogTabWindow.Create(
+                    absoluteFilePaths.Length > 0
+                        ? absoluteFilePaths
+                        : null,
+                    1,
+                    false,
+                    ConfigManager.Instance,
+                    targetLine);
+
+                LogExpertProxy proxy = new(logWin);
+                LogExpertApplicationContext context = new(proxy, logWin);
+
+                if (mutex != null)
+                {
+                    _ = Task.Run(() => RunServerLoopAsync(pId, SendMessageToProxy, proxy, cts.Token));
+                }
+
+                Application.Run(context);
 
                 mutex?.Close();
                 cts.Cancel();
@@ -369,34 +331,10 @@ internal static class Program
         return $"{PIPE_SERVER_NAME}_{sessionId}";
     }
 
-    internal static void SendCommandToServer (int sessionId, string command)
+    internal static void SendCommandToServer (int sessionId, string command, int timeoutInMs = PIPE_CONNECTION_TIMEOUT_IN_MS)
     {
         using var client = new NamedPipeClientStream(".", GetPipeName(sessionId), PipeDirection.Out);
-
-        try
-        {
-            client.Connect(PIPE_CONNECTION_TIMEOUT_IN_MS);
-        }
-        catch (TimeoutException)
-        {
-            _logger.Error("Timeout connecting to pipe server");
-            return;
-        }
-        catch (IOException ex)
-        {
-            _logger.Warn($"An I/O error occurred while connecting to the pipe server: {ex}");
-            return;
-        }
-        catch (InvalidOperationException ioe)
-        {
-            _logger.Warn($"Invalid Operation while connecting to the pipe server: {ioe}");
-            return;
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            _logger.Warn($"Unauthorized access while connecting to the pipe server: {ex}");
-            return;
-        }
+        client.Connect(timeoutInMs);
 
         using var writer = new StreamWriter(client, Encoding.UTF8) { AutoFlush = true };
         writer.WriteLine(command);

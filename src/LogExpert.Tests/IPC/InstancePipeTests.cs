@@ -62,6 +62,14 @@ internal sealed class InstancePipeTests
         Assert.That(mutex, Is.Not.Null);
     }
 
+    [Test]
+    public void SendCommand_NoInstanceAnswers_ReportsTheFailure ()
+    {
+        var command = Program.SerializeCommandIntoNonFormattedJSON(["application.log"], true);
+
+        Assert.That(() => Program.SendCommandToServer(_firstSession, command, 100), Throws.TypeOf<TimeoutException>());
+    }
+
     private static Task StartServer (int sessionId, BlockingCollection<string> receivedFiles, CancellationToken token)
     {
         LogExpertProxy proxy = new(new Mock<ILogTabWindow>().Object);
