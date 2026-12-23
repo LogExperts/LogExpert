@@ -133,17 +133,6 @@
     "LicenseInformationOrigin": 0
   },
   {
-    "PackageId": "NuGet.CommandLine",
-    "PackageVersion": "7.9.0",
-    "PackageProjectUrl": "https://aka.ms/nugetprj",
-    "Copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
-    "Authors": "Microsoft",
-    "Description": "NuGet Command Line Interface.",
-    "License": "Apache-2.0",
-    "LicenseUrl": "https://licenses.nuget.org/Apache-2.0",
-    "LicenseInformationOrigin": 0
-  },
-  {
     "PackageId": "NuGet.Packaging",
     "PackageVersion": "7.9.0",
     "PackageProjectUrl": "https://aka.ms/nugetprj",
@@ -268,7 +257,7 @@
   },
   {
     "PackageId": "System.Security.Cryptography.Xml",
-    "PackageVersion": "10.0.11",
+    "PackageVersion": "10.0.13",
     "PackageProjectUrl": "https://dot.net/",
     "Copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
     "Authors": "Microsoft",
