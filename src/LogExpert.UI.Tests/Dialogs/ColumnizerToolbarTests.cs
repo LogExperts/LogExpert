@@ -968,7 +968,7 @@ public sealed class ColumnizerToolbarTests : IDisposable
         _ = FilterToTab(tab, 20);
 
         Reopen(file);
-        PumpUntil(() => Windows().Length == 3 && Windows().All(log => !log.IsLoading));
+        PumpUntil(() => Windows().Length == 3);
         PumpUntilLoaded();
 
         var restored = Windows().Single(window => window.FilterPipe?.OriginWindow == WindowOf(file));
@@ -1412,7 +1412,10 @@ public sealed class ColumnizerToolbarTests : IDisposable
         PumpUntil(() => _window!.CurrentLogWindow == log && Button.Enabled);
     }
 
-    private void PumpUntilLoaded () => PumpUntil(() => Windows().All(log => !log.IsLoading) && Button.Enabled);
+    // IsLoading is false before the load starts, and at its end before the columnizer is chosen.
+    private void PumpUntilLoaded () => PumpUntil(() => Windows().All(IsLoadComplete) && Button.Enabled);
+
+    private static bool IsLoadComplete (LogWindow log) => (bool)typeof(LogWindow).GetField("_isLoadComplete", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(log)!;
 
     private LogWindow FilterToTab (LogWindow log, int hits)
     {
