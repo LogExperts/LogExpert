@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 
 using ColumnizerLib;
@@ -174,5 +175,29 @@ public class SquareBracketColumnizerTest
         var columns = columnizer.SplitLine(null, line);
 
         Assert.That(GetColumnTexts(columns), Is.EqualTo(new[] { "2022-03-21", "11:34:34.628", "[INFO]", "[ProgramName/MethodName[41]]", "Message" }));
+    }
+
+    // Issue #759: the shifted timestamp must keep the 3-letter month names of the log.
+    [TestCase("21 Mär 2022 11:34:34.505", 123, "21 Mär 2022", "11:34:34.628", "2022-03-21T11:34:34.628")]
+    [TestCase("21 Mär 2022 11:34:34,505", 123, "21 Mär 2022", "11:34:34,628", "2022-03-21T11:34:34.628")]
+    [TestCase("21 Mär 2022 11:34:34", 2000, "21 Mär 2022", "11:34:36", "2022-03-21T11:34:36")]
+    [TestCase("01 Sep 2022 11:34:34.505", 123, "01 Sep 2022", "11:34:34.628", "2022-09-01T11:34:34.628")]
+    [TestCase("31 Mai 2022 23:59:59.950", 123, "01 Jun 2022", "00:00:00.073", "2022-06-01T00:00:00.073")]
+    [TestCase("01 Jun 2022 00:00:00.073", -123, "31 Mai 2022", "23:59:59.950", "2022-05-31T23:59:59.950")]
+    [TestCase("21 Mär 2022 11:34:34.505", 0, "21 Mär 2022", "11:34:34.505", "2022-03-21T11:34:34.505")]
+    public void TimeOffset_GermanMonthName_ShiftsColumnsAndTimestamp (string logTime, int offset, string date, string time, string timestamp)
+    {
+        var line = new LogLine($"{logTime}[INFO][Worker]Message", 0);
+        SquareBracketColumnizer columnizer = new();
+        _ = columnizer.GetPriority("square.log", [line]);
+        columnizer.SetTimeOffset(offset);
+
+        var columns = columnizer.SplitLine(null, line);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GetColumnTexts(columns), Is.EqualTo(new[] { date, time, "[INFO]", "[Worker]", "Message" }));
+            Assert.That(columnizer.GetTimestamp(null, line), Is.EqualTo(DateTime.Parse(timestamp, CultureInfo.InvariantCulture)));
+        });
     }
 }

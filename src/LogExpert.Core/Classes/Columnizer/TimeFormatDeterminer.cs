@@ -26,6 +26,9 @@ internal class TimeFormatDeterminer
 
     #endregion
 
+    // By default .NET formats "dd MMM" with longer month names (März, Juni, Sept.) than the 3-letter ones it parses.
+    private static readonly CultureInfo _germanShortMonthCulture = CreateGermanShortMonthCulture();
+
     private readonly FormatInfo formatInfo1 = new("dd.MM.yyyy", "HH:mm:ss.fff", new CultureInfo("de-DE"));
     private readonly FormatInfo formatInfo2 = new("dd.MM.yyyy", "HH:mm:ss", new CultureInfo("de-DE"));
     private readonly FormatInfo formatInfo3 = new("yyyy/MM/dd", "HH:mm:ss.fff", new CultureInfo("en-US"));
@@ -38,15 +41,22 @@ internal class TimeFormatDeterminer
     private readonly FormatInfo formatInfo10 = new("yyyy-MM-dd", "HH:mm:ss.fff", new CultureInfo("en-US"));
     private readonly FormatInfo formatInfo11 = new("yyyy-MM-dd", "HH:mm:ss,fff", new CultureInfo("en-US"));
     private readonly FormatInfo formatInfo12 = new("yyyy-MM-dd", "HH:mm:ss", new CultureInfo("en-US"));
-    private readonly FormatInfo formatInfo13 = new("dd MMM yyyy", "HH:mm:ss,fff", new CultureInfo("de-DE"));
-    private readonly FormatInfo formatInfo14 = new("dd MMM yyyy", "HH:mm:ss.fff", new CultureInfo("de-DE"));
-    private readonly FormatInfo formatInfo15 = new("dd MMM yyyy", "HH:mm:ss", new CultureInfo("de-DE"));
+    private readonly FormatInfo formatInfo13 = new("dd MMM yyyy", "HH:mm:ss,fff", _germanShortMonthCulture);
+    private readonly FormatInfo formatInfo14 = new("dd MMM yyyy", "HH:mm:ss.fff", _germanShortMonthCulture);
+    private readonly FormatInfo formatInfo15 = new("dd MMM yyyy", "HH:mm:ss", _germanShortMonthCulture);
     private readonly FormatInfo formatInfo16 = new("dd.MM.yy", "HH:mm:ss.fff", new CultureInfo("de-DE"));
     private readonly FormatInfo formatInfo17 = new("yyyy-MM-dd", "HH:mm:ss:ffff", new CultureInfo("en-US"));
     private readonly FormatInfo formatInfo18 = new("dd/MM/yyyy", "HH:mm:ss.fff", new CultureInfo("en-US"));
     private readonly FormatInfo formatInfo19 = new("dd/MM/yyyy", "HH:mm:ss:fff", new CultureInfo("en-US"));
     private readonly FormatInfo formatInfo20 = new("yyyy-MM-dd", "HH:mm:ss.ffff", new CultureInfo("en-US"));
     private readonly FormatInfo formatInfo21 = new("yyyy-MM-dd", "HH:mm:ss,ffff", new CultureInfo("en-US"));
+
+    private static CultureInfo CreateGermanShortMonthCulture ()
+    {
+        CultureInfo culture = new("de-DE");
+        culture.DateTimeFormat.AbbreviatedMonthGenitiveNames = culture.DateTimeFormat.AbbreviatedMonthNames;
+        return culture;
+    }
 
     /// <summary>
     /// Determines the date and time format information for the specified input line.

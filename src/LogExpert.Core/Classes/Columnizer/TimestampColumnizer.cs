@@ -99,7 +99,7 @@ public class TimestampColumnizer : ILogLineMemoryColumnizer, IColumnizerPriority
                 {
                     // Format: [DD.MM.YYYY HH:mm:ss.fff] rest
                     // Skip opening bracket [, then parse datetime, then skip closing bracket ] and space
-                    var dateTime = DateTime.ParseExact(temp[1..endPos].Span, formatInfo.DateTimeFormat, formatInfo.CultureInfo);
+                    var dateTime = DateTime.ParseExact(temp.Slice(1, endPos).Span, formatInfo.DateTimeFormat, formatInfo.CultureInfo);
                     dateTime = dateTime.Add(new TimeSpan(0, 0, 0, 0, _timeOffset));
                     var newDate = dateTime.ToString(formatInfo.DateTimeFormat, formatInfo.CultureInfo).AsMemory();
                     columns[0].FullValue = newDate[..dateLen]; // date
