@@ -495,17 +495,16 @@ public class PluginRegistry : IPluginRegistry
                 {
                     foreach (var instance in loader.GetInstances())
                     {
-                        if (!field.Contains(instance))
+                        try
                         {
-                            field.Add(instance);
-
                             // Add to dictionary for lookup
-                            if (!_registeredKeywordsDict.ContainsKey(instance.GetName()))
-                            {
-                                _registeredKeywordsDict.Add(instance.GetName(), instance);
-                            }
-
+                            _ = _registeredKeywordsDict.TryAdd(instance.GetName(), instance);
+                            field.Add(instance);
                             InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.Error(ex, "Failed to add keyword action {TypeName}", instance.GetType().Name);
                         }
                     }
                 }
@@ -639,14 +638,7 @@ public class PluginRegistry : IPluginRegistry
                 lifecycle.Initialize(context);
                 _logger.Debug("Initialized lazy-loaded plugin: {Plugin}", manifest?.Name);
             }
-            catch (Exception ex) when (ex is ArgumentException or
-                                             ArgumentNullException or
-                                             PathTooLongException or
-                                             NotSupportedException or
-                                             SecurityException or
-                                             IOException or
-                                             UnauthorizedAccessException or
-                                             DirectoryNotFoundException)
+            catch (Exception ex)
             {
                 _logger.Error(ex, "Failed to initialize lazy-loaded plugin");
             }

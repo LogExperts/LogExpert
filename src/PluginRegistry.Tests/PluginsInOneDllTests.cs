@@ -84,7 +84,39 @@ public class PluginsInOneDllTests
         }
     }
 
-    private void CreateDll (string name, params Type[] plugins)
+    [TestCase(typeof(KeywordActionThatFailsToInitialize))]
+    [TestCase(typeof(KeywordActionWithoutAName))]
+    public void RegisteredKeywordActions_OneFails_LoadsTheOthers (Type failing)
+    {
+        CreateDll($"{failing?.Name}AndAnother", failing!, _keywordAction);
+        var registry = PluginRegistry.Create(_directory, 250);
+
+        Assert.That(registry.RegisteredKeywordActions.Select(action => action.GetType().Name), Does.Contain("Plugin1"));
+        Assert.That(registry.FindKeywordActionPluginByName("Plugin1"), Is.Not.Null);
+    }
+
+    // Plugin0 has a constructor whose parameter type is in a DLL that is not there.
+    [Test]
+    public void RegisteredKeywordActions_OneNeedsAMissingDll_LoadsTheOthers ()
+    {
+        var missing = new PersistedAssemblyBuilder(new AssemblyName("Missing"), typeof(object).Assembly).DefineDynamicModule("Missing").DefineType("MissingType", TypeAttributes.Public);
+        CreateDll("NeedsAMissingDll", (type, i) =>
+        {
+            if (i == 0)
+            {
+                var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [missing]).GetILGenerator();
+                constructor.Emit(OpCodes.Ret);
+            }
+        }, _keywordAction, _keywordAction);
+
+        var registry = PluginRegistry.Create(_directory, 250);
+
+        Assert.That(registry.RegisteredKeywordActions.Select(action => action.GetType().Name), Does.Contain("Plugin1"));
+    }
+
+    private void CreateDll (string name, params Type[] plugins) => CreateDll(name, (_, _) => { }, plugins);
+
+    private void CreateDll (string name, Action<TypeBuilder, int> extend, params Type[] plugins)
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
         var module = assembly.DefineDynamicModule(name);
@@ -92,6 +124,7 @@ public class PluginsInOneDllTests
         {
             var type = module.DefineType($"Plugin{i}", TypeAttributes.Public | TypeAttributes.Class, plugins[i]);
             _ = type.DefineDefaultConstructor(MethodAttributes.Public);
+            extend(type, i);
             _ = type.CreateType();
         }
 
@@ -120,9 +153,27 @@ public class PluginsInOneDllTests
         {
         }
 
-        public string GetName () => GetType().Name;
+        public virtual string GetName () => GetType().Name;
 
         public string GetDescription () => string.Empty;
+    }
+
+    public class KeywordActionWithoutAName : KeywordAction
+    {
+        public override string GetName () => throw new InvalidOperationException();
+    }
+
+    public class KeywordActionThatFailsToInitialize : KeywordAction, IPluginLifecycle
+    {
+        public void Initialize (IPluginContext context) => throw new InvalidOperationException();
+
+        public void Shutdown ()
+        {
+        }
+
+        public void Reload ()
+        {
+        }
     }
 
     public class FileSystemPlugin : IFileSystemPlugin

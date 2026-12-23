@@ -151,13 +151,7 @@ public class LazyPluginLoader<T> (string dllPath, PluginManifest? manifest, IFil
             _logger.Error(ex.InnerException ?? ex, "Constructor threw exception for {TypeName}", type.Name);
             return null;
         }
-        catch (Exception ex) when (ex is ArgumentException or
-                                         ArgumentNullException or
-                                         MemberAccessException or
-                                         NotSupportedException or
-                                         MethodAccessException or
-                                         TargetParameterCountException or
-                                         SecurityException)
+        catch (Exception ex)
         {
             _logger.Error(ex, "Failed to instantiate {TypeName}", type.Name);
             return null;
