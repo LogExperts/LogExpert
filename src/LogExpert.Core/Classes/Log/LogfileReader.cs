@@ -46,6 +46,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
     private bool _contentDeleted;
 
     private long _fileLength;
+    private long _fileLengthAtLastRead; // FileSize stays at the start of an XML event that is not complete yet
     private Task _garbageCollectorTask;
     private Task _monitorTask;
     private bool _isDeleted;
@@ -1348,6 +1349,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
 
             BufferIndex.MarkLineCountDirty();
             FileSize = reader.Position;
+            _fileLengthAtLastRead = _fileLength;
 
             // Reader may have detected another encoding
             CurrentEncoding = reader.Encoding;
@@ -1370,6 +1372,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
             _isDeleted = true;
             LineCount = 0;
             FileSize = 0;
+            _fileLengthAtLastRead = 0;
             OnFileNotFound(); // notify LogWindow
             return false;
         }
@@ -1788,11 +1791,12 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
         };
 
         var newSize = _fileLength;
-        if (newSize < FileSize || _isDeleted)
+        if (newSize < FileSize || newSize < _fileLengthAtLastRead || _isDeleted)
         {
             _logger.Info(CultureInfo.InvariantCulture, "File was created anew: new size={0}, oldSize={1}", newSize, FileSize);
             // Fire "New File" event
             FileSize = 0;
+            _fileLengthAtLastRead = 0;
             LineCount = 0;
             try
             {

@@ -131,6 +131,57 @@ public class LogfileReaderXmlModeTests
         });
     }
 
+    // The reader waits less than half a second for the rest of an event. A slower logger must not lose it.
+    [Test]
+    public void Monitoring_XmlMode_EventCompletedAfterTheWait_IsRead ([Values(0, 1)] int eventsBefore)
+    {
+        var before = string.Concat(Enumerable.Repeat("<log4j:event logger=\"a\">first</log4j:event>\n", eventsBefore));
+        File.WriteAllText(_tempFile, before + "<log4j:event logger=\"b\">sec");
+
+        using var loadingFinished = new ManualResetEventSlim(false);
+        var progressReporterMock = new Mock<ILoadProgressReporter>();
+        _ = progressReporterMock
+            .Setup(reporter => reporter.ReportLoadingFinished())
+            .Callback(() => loadingFinished.Set());
+
+        using var reader = CreateXmlReader(progressReporter: progressReporterMock.Object);
+        reader.StartMonitoring();
+        Assert.That(loadingFinished.Wait(TimeSpan.FromSeconds(5)), Is.True, "Initial load did not finish");
+        Assert.That(reader.LineCount, Is.EqualTo(eventsBefore));
+
+        File.AppendAllText(_tempFile, "ond</log4j:event>\n");
+
+        Assert.That(SpinWait.SpinUntil(() => reader.LineCount == eventsBefore + 1, TimeSpan.FromSeconds(5)), Is.True, "The completed event was not read");
+        Assert.That(reader.GetLogLineMemory(eventsBefore)?.FullLine.ToString(), Is.EqualTo("<log4j:event logger=\"b\">second</log4j:event>"));
+    }
+
+    // While an event is incomplete, the reader stays at its start. A new file that is larger than that, but smaller than
+    // the old one, must not look like growth.
+    [Test]
+    public void Monitoring_XmlMode_FileReplacedWhileAnEventIsIncomplete_ReportsNewFile ()
+    {
+        const string EVENT = "<log4j:event logger=\"a\">old</log4j:event>\n";
+        File.WriteAllText(_tempFile, EVENT + "<log4j:event logger=\"b\">" + new string('x', 1_000));
+
+        using var loadingFinished = new ManualResetEventSlim(false);
+        using var newFileReported = new ManualResetEventSlim(false);
+        var progressReporterMock = new Mock<ILoadProgressReporter>();
+        _ = progressReporterMock
+            .Setup(reporter => reporter.ReportLoadingFinished())
+            .Callback(() => loadingFinished.Set());
+        _ = progressReporterMock
+            .Setup(reporter => reporter.ReportNewFile(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>()))
+            .Callback(() => newFileReported.Set());
+
+        using var reader = CreateXmlReader(progressReporter: progressReporterMock.Object);
+        reader.StartMonitoring();
+        Assert.That(loadingFinished.Wait(TimeSpan.FromSeconds(5)), Is.True, "Initial load did not finish");
+
+        File.WriteAllText(_tempFile, string.Concat(Enumerable.Repeat(EVENT.Replace("old", "new", StringComparison.Ordinal), 3)));
+
+        Assert.That(newFileReported.Wait(TimeSpan.FromSeconds(5)), Is.True, "The new file was mistaken for growth");
+    }
+
     public enum XmlContent
     {
         InvalidBytes,

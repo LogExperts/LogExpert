@@ -78,6 +78,7 @@ public class XmlLogReader : LogStreamReaderBase
         var eof = false;
         var tryCounter = 5;
         const int delayMs = 100;
+        var blockStart = 0L;
 
         StringBuilder builder = new();
 
@@ -96,6 +97,12 @@ public class XmlLogReader : LogStreamReaderBase
                 // if eof before the block is complete, wait some msecs for the logger to flush the complete xml struct
                 if (state != 0)
                 {
+                    // Start over: the file may end inside a character. If the rest comes too late, the position stays
+                    // here and the next read gets the whole block.
+                    Position = blockStart;
+                    state = 0;
+                    _ = builder.Clear();
+
                     if (--tryCounter > 0)
                     {
                         // Use Task.Delay instead of Thread.Sleep for non-blocking wait
@@ -113,7 +120,6 @@ public class XmlLogReader : LogStreamReaderBase
                     }
                     else
                     {
-                        // Timeout - return partial block if available
                         break;
                     }
                 }
@@ -137,6 +143,7 @@ public class XmlLogReader : LogStreamReaderBase
                         //_logger.logInfo("state = 1");
                         state = 1;
                         tagIndex = 1;
+                        blockStart = Position - Encoding.GetByteCount([readChar]);
 
                         _ = builder.Append(readChar);
                     }
@@ -163,6 +170,7 @@ public class XmlLogReader : LogStreamReaderBase
                         //_logger.logInfo("state = 0 [" + buffer.ToString() + readChar + "]");
                         state = 0;
                         _ = builder.Clear();
+                        goto case 0; // the character may start the next tag
                     }
 
                     break;
