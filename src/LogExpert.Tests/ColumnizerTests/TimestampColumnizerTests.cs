@@ -16,6 +16,7 @@ public class TimestampColumnizerTests
     private static readonly ILogLineMemoryColumnizerCallback _callback = Mock.Of<ILogLineMemoryColumnizerCallback>();
 
     // Issue #759: the shifted timestamp must keep the 3-letter month names of the log.
+    // The bracketed cases also check that the last digit of the timestamp is not cut off, which happened in every format.
     [TestCase("21 Mär 2022 11:34:34.505 Message", 123, "21 Mär 2022", "11:34:34.628", "2022-03-21T11:34:34.628")]
     [TestCase("21 Mär 2022 11:34:34,505 Message", 123, "21 Mär 2022", "11:34:34,628", "2022-03-21T11:34:34.628")]
     [TestCase("21 Mär 2022 11:34:34 Message", 2000, "21 Mär 2022", "11:34:36", "2022-03-21T11:34:36")]
