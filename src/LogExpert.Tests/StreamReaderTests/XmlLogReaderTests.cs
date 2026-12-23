@@ -46,6 +46,21 @@ public class XmlLogReaderTests
         Assert.That(reader.ReadLine(), Is.EqualTo(FIRST));
     }
 
+    // Glassfish's field separator is also the first character of its end tag.
+    [TestCase("[#|time||#]", TestName = "ReadLine_GlassfishEventWithEmptyMessage_EndsAtItsEndTag")]
+    [TestCase("[#|time|a||#]", TestName = "ReadLine_GlassfishMessageEndsInSeparator_EndsAtItsEndTag")]
+    [TestCase("[#|time|a|#|#]", TestName = "ReadLine_GlassfishMessageEndsInPartOfEndTag_EndsAtItsEndTag")]
+    public void ReadLine_EndTagAfterPartOfItself_EndsTheEvent (string text)
+    {
+        using var reader = CreateReader(new MemoryStream(Encoding.UTF8.GetBytes(text + "\n\n[#|time|next|#]\n\n")), Encoding.UTF8);
+        reader.StartTag = "[#|";
+        reader.EndTag = "|#]";
+
+        Assert.That(reader.ReadLine(), Is.EqualTo(text));
+        Assert.That(reader.ReadLine(), Is.EqualTo("[#|time|next|#]"));
+        Assert.That(reader.ReadLine(), Is.Null);
+    }
+
     [Test]
     public void ReadLine_RestArrivesWhileWaiting_KeepsTheSplitCharacter ()
     {
