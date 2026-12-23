@@ -448,6 +448,9 @@
   <data name="LogWindow_UI_CheckBox_InvertMatch" xml:space="preserve">
     <value>反转匹配</value>
   </data>
+  <data name="LogWindow_UI_CheckBox_OnlyHighlightedLines" xml:space="preserve">
+    <value>仅高亮行</value>
+  </data>
   <data name="LogWindow_UI_CheckBox_AutoHide" xml:space="preserve">
     <value>自动隐藏</value>
   </data>
@@ -474,6 +477,9 @@
   </data>
   <data name="LogWindow_UI_CheckBox_ToolTip_InvertMatch" xml:space="preserve">
     <value>反转搜索结果</value>
+  </data>
+  <data name="LogWindow_UI_CheckBox_ToolTip_OnlyHighlightedLines" xml:space="preserve">
+    <value>仅显示当前高亮组标记的行。没有搜索文本时，显示所有这些行。</value>
   </data>
   <data name="LogWindow_UI_CheckBox_ToolTip_AutoHide" xml:space="preserve">
     <value>加载筛选后隐藏筛选列表</value>
@@ -540,6 +546,9 @@
   </data>
   <data name="LogTabWindow_UI_LogWindow_ToolTip_InvertMatch" xml:space="preserve">
     <value>（反转匹配）</value>
+  </data>
+  <data name="LogTabWindow_UI_LogWindow_ToolTip_OnlyHighlightedLines" xml:space="preserve">
+    <value>（仅高亮行）</value>
   </data>
   <data name="LogTabWindow_UI_LogWindow_Tooltip_ColumnRestrict" xml:space="preserve">
     <value>列限制</value>

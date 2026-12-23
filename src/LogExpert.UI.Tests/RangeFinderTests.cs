@@ -24,6 +24,17 @@ public class RangeFinderTests
         Assert.That((range.StartLine, range.EndLine), Is.EqualTo((expectedStart, expectedEnd)));
     }
 
+    [Test]
+    public void FindRange_IgnoresTheOptionForHighlightedLines ()
+    {
+        var filterParams = new FilterParams { SearchText = "BEGIN", RangeSearchText = "END", OnlyHighlightedLines = true };
+
+        var range = new RangeFinder(filterParams, new ColumnizerCallback(new Lines(["x", "BEGIN", "a", "END", "x"]))).FindRange(2);
+
+        Assert.That((range?.StartLine, range?.EndLine), Is.EqualTo((1, 3)));
+        Assert.That(filterParams.OnlyHighlightedLines, Is.True);
+    }
+
     private sealed class Lines (string[] lines) : ILogLineSource
     {
         public int LineCount => lines.Length;

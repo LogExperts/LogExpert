@@ -228,12 +228,13 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         }
 
         // Filter tooltip setup
-        if (e.FilterPipe != null && e.FilterPipe.FilterParams.SearchText?.Length > 0)
+        if (e.FilterPipe is { FilterParams: { SearchText.Length: > 0 } or { OnlyHighlightedLines: true } })
         {
             ToolTip tip = new(components);
             var isInvertText = e.FilterPipe.FilterParams.IsInvert ? Resources.LogTabWindow_UI_LogWindow_ToolTip_InvertMatch : string.Empty;
             var isColumnRestrictText = e.FilterPipe.FilterParams.ColumnRestrict ? Resources.LogTabWindow_UI_LogWindow_Tooltip_ColumnRestrict : string.Empty;
-            tip.SetToolTip(e.LogWindow, string.Format(CultureInfo.InvariantCulture, Resources.LogTabWindow_UI_LogWindow_ToolTip_Filter, e.FilterPipe.FilterParams.SearchText, isInvertText, isColumnRestrictText));
+            var onlyHighlightedText = e.FilterPipe.FilterParams.OnlyHighlightedLines ? Resources.LogTabWindow_UI_LogWindow_ToolTip_OnlyHighlightedLines : string.Empty;
+            tip.SetToolTip(e.LogWindow, string.Format(CultureInfo.InvariantCulture, Resources.LogTabWindow_UI_LogWindow_ToolTip_Filter, e.FilterPipe.FilterParams.SearchText, isInvertText, isColumnRestrictText + onlyHighlightedText));
             tip.AutomaticDelay = 10;
             tip.AutoPopDelay = 5000;
             if (e.LogWindow.Tag is LogWindowData filterData)

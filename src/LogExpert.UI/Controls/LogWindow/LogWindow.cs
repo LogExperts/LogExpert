@@ -132,6 +132,10 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private readonly Lock _filterHitLock = new();
     private List<int> _filterHitList = [];
     private FilterParams _filterParams = new();
+    private int _filterRunNumber;
+    private FilterParams? _lastRunFilterParams;
+    private int _filterTabsBeingWritten;
+    private bool _isFilterRestartPending;
     private int _filterPipeNameCounter;
     private List<int> _filterResultList = [];
 
@@ -220,7 +224,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 filterTailCheckBox, syncFilterCheckBox, lblTextFilter, lblFilterCount),
             new AdvancedFilterLayoutControls(advancedFilterSplitContainer, pnlProFilter, advancedBackPanel,
                 pnlProFilterLabel, filterRangeComboBox, btnFilterToTab, btnColumn, rangeCheckBox,
-                invertFilterCheckBox, columnRestrictCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
+                invertFilterCheckBox, columnRestrictCheckBox, onlyHighlightedCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
                 columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy,
                 backPanelRightMargin));
 
@@ -579,6 +583,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     {
         columnRestrictCheckBox.Text = Resources.LogWindow_UI_CheckBox_ColumnRestrict;
         invertFilterCheckBox.Text = Resources.LogWindow_UI_CheckBox_InvertMatch;
+        onlyHighlightedCheckBox.Text = Resources.LogWindow_UI_CheckBox_OnlyHighlightedLines;
         rangeCheckBox.Text = Resources.LogWindow_UI_CheckBox_RangeSearch;
         hideFilterListOnLoadCheckBox.Text = Resources.LogWindow_UI_CheckBox_AutoHide;
         filterOnLoadCheckBox.Text = Resources.LogWindow_UI_CheckBox_FilterOnLoad;
@@ -672,6 +677,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         helpToolTip.SetToolTip(columnRestrictCheckBox, Resources.LogWindow_UI_CheckBox_ToolTip_ColumnRestrict);
         helpToolTip.SetToolTip(knobControlFuzzy, Resources.LogWindow_UI_KnobControl_Fuzzy);
         helpToolTip.SetToolTip(invertFilterCheckBox, Resources.LogWindow_UI_CheckBox_ToolTip_InvertMatch);
+        helpToolTip.SetToolTip(onlyHighlightedCheckBox, Resources.LogWindow_UI_CheckBox_ToolTip_OnlyHighlightedLines);
         helpToolTip.SetToolTip(knobControlFilterBackSpread, Resources.LogWindow_UI_KnobControl_FilterBackSpread);
         helpToolTip.SetToolTip(knobControlFilterForeSpread, Resources.LogWindow_UI_KnobControl_FilterForeSpread);
         helpToolTip.SetToolTip(rangeCheckBox, Resources.LogWindow_UI_CheckBox_ToolTip_RangeSearch);
@@ -2393,7 +2399,10 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 ? new SolidBrush(listBoxFilter.BackColor)
                 : new SolidBrush(filterParams.Color);
 
-            e.Graphics.DrawString(filterParams.SearchText, e.Font, brush, new PointF(rectangle.Left, rectangle.Top));
+            var text = filterParams.OnlyHighlightedLines && string.IsNullOrEmpty(filterParams.SearchText)
+                ? Resources.LogWindow_UI_CheckBox_OnlyHighlightedLines
+                : filterParams.SearchText;
+            e.Graphics.DrawString(text, e.Font, brush, new PointF(rectangle.Left, rectangle.Top));
             e.DrawFocusRectangle();
         }
     }
@@ -2436,6 +2445,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     [SupportedOSPlatform("windows")]
     private void OnInvertFilterCheckBoxCheckedChanged (object sender, EventArgs e)
+    {
+        CheckForFilterDirty();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void OnOnlyHighlightedCheckBoxCheckedChanged (object sender, EventArgs e)
     {
         CheckForFilterDirty();
     }
@@ -2526,6 +2541,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void OnMarkFilterHitsInLogViewToolStripMenuItemClick (object sender, EventArgs e)
     {
+        // Only highlighted lines: they are marked already, and an empty text would match everywhere.
+        if (string.IsNullOrEmpty(_filterParams.SearchText))
+        {
+            return;
+        }
+
         SearchParams p = new()
         {
             SearchText = _filterParams.SearchText,
@@ -3249,6 +3270,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private void ReInitFilterParams (FilterParams filterParams)
     {
         filterParams.CurrentColumnizer = CurrentColumnizer;
+        UpdateHighlightRules(filterParams);
 
         if (filterParams.IsRegex)
         {
@@ -3260,6 +3282,15 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             {
                 StatusLineError(Resources.LogWindow_UI_StatusLineError_InvalidRegularExpression);
             }
+        }
+    }
+
+    private void UpdateHighlightRules (FilterParams filterParams)
+    {
+        if (filterParams.OnlyHighlightedLines)
+        {
+            filterParams.HighlightCriteria = ((IMarkerBarHost)this).GetHighlightCriteria();
+            filterParams.HighlightColumns = _markerController.CaptureColumns(new WeakLineSource(this));
         }
     }
 
@@ -4803,6 +4834,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         filterRegexCheckBox.Checked = _filterParams.IsRegex;
         filterTailCheckBox.Checked = _filterParams.IsFilterTail;
         invertFilterCheckBox.Checked = _filterParams.IsInvert;
+        onlyHighlightedCheckBox.Checked = _filterParams.OnlyHighlightedLines;
         knobControlFilterBackSpread.Value = _filterParams.SpreadBefore;
         knobControlFilterForeSpread.Value = _filterParams.SpreadBehind;
         rangeCheckBox.Checked = _filterParams.IsRangeSearch;
@@ -4819,6 +4851,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         filterRegexCheckBox.Checked = false;
         //this.filterTailCheckBox.Checked = this.Preferences.filterTail;
         invertFilterCheckBox.Checked = false;
+        onlyHighlightedCheckBox.Checked = false;
         knobControlFilterBackSpread.Value = 0;
         knobControlFilterForeSpread.Value = 0;
         rangeCheckBox.Checked = false;
@@ -4830,9 +4863,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     [SupportedOSPlatform("windows")]
     private void FilterSearch ()
     {
-        if (filterComboBox.Text.Length == 0)
+        if (filterComboBox.Text.Length == 0 && !onlyHighlightedCheckBox.Checked)
         {
             _filterParams.SearchText = string.Empty;
+            _filterParams.OnlyHighlightedLines = false;
+            _lastRunFilterParams = null;
             _filterParams.IsRangeSearch = false;
             ClearFilterList();
             _filterPanelLayout.SetButtonImage(btnfilterSearch, null);
@@ -4845,13 +4880,17 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     }
 
     [SupportedOSPlatform("windows")]
-    private async void FilterSearch (string text)
+    private void FilterSearch (string text)
     {
         FireCancelHandlers(); // make sure that there's no other filter running (maybe from filter restore)
 
         _filterParams.SearchText = text;
-        _ = ConfigManager.Settings.FilterHistoryList.Remove(text);
-        ConfigManager.Settings.FilterHistoryList.Insert(0, text);
+        if (text.Length > 0)
+        {
+            _ = ConfigManager.Settings.FilterHistoryList.Remove(text);
+            ConfigManager.Settings.FilterHistoryList.Insert(0, text);
+        }
+
         var maxHistory = ConfigManager.Settings.Preferences.MaximumFilterEntries;
 
         if (ConfigManager.Settings.FilterHistoryList.Count > maxHistory)
@@ -4891,6 +4930,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         _filterParams.IsRegex = filterRegexCheckBox.Checked;
         _filterParams.IsFilterTail = filterTailCheckBox.Checked;
         _filterParams.IsInvert = invertFilterCheckBox.Checked;
+        _filterParams.OnlyHighlightedLines = onlyHighlightedCheckBox.Checked;
         if (_filterParams.IsRegex)
         {
             try
@@ -4912,6 +4952,51 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         //ConfigManager.SaveFilterParams(this.filterParams);
         ConfigManager.Settings.FilterParams = _filterParams; // wozu eigentlich? sinnlos seit MDI?
 
+        UpdateHighlightRules(_filterParams);
+        _lastRunFilterParams = _filterParams.Clone();
+        RunFilter(_lastRunFilterParams, focusResult: true);
+    }
+
+    // Runs the last filter again if the highlight rules have changed. It has its own parameters, apart from the list of
+    // columns, because _filterParams changes before the user starts a search.
+    [SupportedOSPlatform("windows")]
+    private void RestartFilter ()
+    {
+        if (_lastRunFilterParams is not { OnlyHighlightedLines: true } || _isLoading || _isClosing || _logFileReader == null)
+        {
+            return;
+        }
+
+        // Writing a filter tab waits for this thread, and holds the lock that a new run waits for.
+        if (_filterTabsBeingWritten > 0)
+        {
+            _isFilterRestartPending = true;
+            return;
+        }
+
+        var oldRules = _lastRunFilterParams.HighlightCriteria;
+        UpdateHighlightRules(_filterParams);
+        UpdateHighlightRules(_lastRunFilterParams);
+        if (_lastRunFilterParams.HighlightCriteria.MatchesSameLinesAs(oldRules))
+        {
+            return;
+        }
+
+        lock (_cancelHandlerList)
+        {
+            foreach (var handler in _cancelHandlerList.OfType<FilterRunCancelHandler>())
+            {
+                handler.EscapePressed();
+            }
+        }
+
+        RunFilter(_lastRunFilterParams, focusResult: false);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private async void RunFilter (FilterParams filterParams, bool focusResult)
+    {
+        var runNumber = Interlocked.Increment(ref _filterRunNumber);
         _isSearching = true;
         StatusLineText(Resources.LogWindow_UI_StatusLineText_FilterSearch_Filtering);
         btnfilterSearch.Enabled = false;
@@ -4939,7 +5024,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         FilterRun filterRun;
         try
         {
-            filterRun = await Task.Run(() => engine.Run(_filterParams, callback, filterCts.Token, progress)).ConfigureAwait(false);
+            filterRun = await Task.Run(() => engine.Run(filterParams, callback, filterCts.Token, progress)).ConfigureAwait(false);
         }
         finally
         {
@@ -4950,6 +5035,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         lock (_filterResultList)
         {
+            // A cancelled run must not add its lines to the result of the next one.
+            if (runNumber != Volatile.Read(ref _filterRunNumber))
+            {
+                return;
+            }
+
             lock (_filterHitLock)
             {
                 _filterHitList.AddRange(filterRun.HitLines);
@@ -4980,7 +5071,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             StatusLineText(string.Format(CultureInfo.InvariantCulture, Resources.LogWindow_UI_StatusLineText_Filter_FilterDurationMs, endTime - startTime));
         }
 
-        FilterComplete();
+        FilterComplete(focusResult);
 
         //This needs to be invoked, because there is a potential CrossThreadException
         _ = BeginInvoke(CheckForFilterDirty);
@@ -5126,16 +5217,16 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     }
 
     [SupportedOSPlatform("windows")]
-    private void FilterComplete ()
+    private void FilterComplete (bool focusResult)
     {
         if (!IsDisposed && !_waitingForClose && !Disposing)
         {
-            _ = Invoke(new MethodInvoker(ResetStatusAfterFilter));
+            Invoke(() => ResetStatusAfterFilter(focusResult));
         }
     }
 
     [SupportedOSPlatform("windows")]
-    private void ResetStatusAfterFilter ()
+    private void ResetStatusAfterFilter (bool focusResult)
     {
         try
         {
@@ -5148,7 +5239,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             //this.filterGridView.AutoResizeColumns(DataGridViewAutoSizeColumnsMode.DisplayedCells);
             AutoResizeColumns(filterGridView);
             lblFilterCount.Text = string.Empty + _filterResultList.Count;
-            if (filterGridView.RowCount > 0)
+            if (focusResult && filterGridView.RowCount > 0)
             {
                 _ = filterGridView.Focus();
             }
@@ -5264,6 +5355,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
 
         if (filterParams.IsInvert != invertFilterCheckBox.Checked)
+        {
+            return true;
+        }
+
+        if (filterParams.OnlyHighlightedLines != onlyHighlightedCheckBox.Checked)
         {
             return true;
         }
@@ -5441,7 +5537,18 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private void FilterToTab ()
     {
         btnfilterSearch.Enabled = false;
-        _ = Task.Run(WriteFilterToTab);
+        _filterTabsBeingWritten++;
+        _ = Task.Run(WriteFilterToTab).ContinueWith(_ => BeginInvoke(OnFilterTabWritten), TaskScheduler.Default); // also if it failed
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void OnFilterTabWritten ()
+    {
+        if (--_filterTabsBeingWritten == 0 && _isFilterRestartPending)
+        {
+            _isFilterRestartPending = false;
+            RestartFilter();
+        }
     }
 
     [SupportedOSPlatform("windows")]
@@ -8493,6 +8600,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                knobControlFilterBackSpread.Value > 0 ||
                knobControlFilterForeSpread.Value > 0 ||
                invertFilterCheckBox.Checked ||
+               onlyHighlightedCheckBox.Checked ||
                columnRestrictCheckBox.Checked;
     }
 
@@ -8540,6 +8648,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             //NOTE: Possible double refresh of AllGrids, maybe not necessary if only will be called once
             _ = BeginInvoke(new MethodInvoker(RefreshAllGrids));
             _ = BeginInvoke(new MethodInvoker(RunHighlightBookmarkScan));
+        }
+
+        // Also without a handle: a restored tab filters before it is shown.
+        if (_lastRunFilterParams != null)
+        {
+            _ = BeginInvoke(new MethodInvoker(RestartFilter));
         }
     }
 

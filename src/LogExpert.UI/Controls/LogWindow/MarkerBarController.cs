@@ -351,7 +351,7 @@ internal sealed class MarkerBarController : IDisposable
             highlightCriteria = _host.GetHighlightCriteria();
             if (!highlightCriteria.IsEmpty)
             {
-                createColumns = CaptureColumns(reader);
+                createColumns = CaptureColumns(new MarkerLineSource(reader, _host.FileName));
             }
         }
 
@@ -381,14 +381,13 @@ internal sealed class MarkerBarController : IDisposable
         }
     }
 
-    private Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>> CaptureColumns (ILogfileReader reader)
+    public Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>> CaptureColumns (ILogLineSource lineSource)
     {
         var template = _host.Columnizer;
         // Every thread copies the snapshot; a plugin that returns one that can't be copied is cloned like one without snapshots.
         var snapshot = (template as IColumnizerSnapshotMemory)?.CreateSnapshot() as IColumnizerSnapshotMemory;
         var directory = _host.ConfigDir;
         var offset = template.IsTimeshiftImplemented() ? template.GetTimeOffset() : 0;
-        var fileName = _host.FileName;
         var creationLock = new Lock();
 
         ILogLineMemoryColumnizer CreateParser (ColumnizerCallback callback)
@@ -414,7 +413,7 @@ internal sealed class MarkerBarController : IDisposable
         // A columnizer is not thread-safe, so each scanning thread has its own and keeps it for later appends.
         var splitters = new ThreadLocal<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>>(() =>
         {
-            var callback = new ColumnizerCallback(new MarkerLineSource(reader, fileName));
+            var callback = new ColumnizerCallback(lineSource);
             var parser = new Lazy<ILogLineMemoryColumnizer>(() => CreateParser(callback));
             return (lineNumber, line) =>
             {

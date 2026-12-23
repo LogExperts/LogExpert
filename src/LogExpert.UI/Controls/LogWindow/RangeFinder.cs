@@ -42,6 +42,7 @@ internal class RangeFinder (FilterParams filterParams, ColumnizerCallback callba
             return null;
         }
 
+        _filterParams.OnlyHighlightedLines = false; // the range ends at the end marker, not at the first line without a highlight
         _filterParams.IsRangeSearch = false;
         _filterParams.IsInRange = false;
 

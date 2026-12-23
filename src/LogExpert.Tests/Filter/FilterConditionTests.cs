@@ -1,8 +1,12 @@
+using System.Drawing;
+
 using ColumnizerLib;
 
 using LogExpert.Core.Callback;
 using LogExpert.Core.Classes;
 using LogExpert.Core.Classes.Filter;
+using LogExpert.Core.Classes.Highlight;
+using LogExpert.Core.Classes.Marker;
 using LogExpert.Core.Interfaces;
 
 using Moq;
@@ -50,6 +54,51 @@ public class FilterConditionTests
         Assert.That(Hits(filterParams, "ERROR"), Is.Empty);
     }
 
+    [TestCase("", new[] { 0, 1, 3 })]
+    [TestCase(null, new[] { 0, 1, 3 })]
+    [TestCase("disk", new[] { 1, 3 })]
+    [TestCase("nowhere", new int[0])]
+    public void OnlyHighlightedLines_NeedARuleAndTheSearchText (string? searchText, int[] expected)
+    {
+        var filterParams = Highlighted(searchText, Rule("error"), Rule("^warn", isRegex: true));
+
+        Assert.That(Hits(filterParams, "error in net", "warn: disk", "disk ok, no warning", "disk ERROR"), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void OnlyHighlightedLines_InvertsOnlyTheSearchText ()
+    {
+        var filterParams = Highlighted("disk", Rule("error"));
+        filterParams.IsInvert = true;
+
+        Assert.That(Hits(filterParams, "error in net", "disk error", "ok"), Is.EqualTo(new[] { 0 }));
+    }
+
+    [Test]
+    public void OnlyHighlightedLines_InARange_DoNotChangeTheRange ()
+    {
+        var filterParams = Highlighted("BEGIN", Rule("error"));
+        filterParams.IsRangeSearch = true;
+        filterParams.RangeSearchText = "END";
+
+        Assert.That(Hits(filterParams, "error 1", "BEGIN", "error 2", "ok", "END", "error 3"), Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    public void OnlyHighlightedLines_WithoutRules_FindNothing ()
+    {
+        Assert.That(Hits(Highlighted(""), "error", ""), Is.Empty);
+    }
+
+    [Test]
+    public void OnlyHighlightedLines_TestWordRulesAgainstTheColumns ()
+    {
+        var filterParams = Highlighted("", Rule("^error$", isRegex: true, isWordMatch: true));
+        filterParams.HighlightColumns = () => (_, line) => [.. line.FullLine.ToString().Split(';').Select(LineOf)];
+
+        Assert.That(Hits(filterParams, "10:00;error", "10:00;no error"), Is.EqualTo(new[] { 0 }));
+    }
+
     [Test]
     public void RepeatedRangeMarkers_AreTreatedAsOne ()
     {
@@ -92,6 +141,17 @@ public class FilterConditionTests
                 Assert.That(own.MatchTimeout, Is.EqualTo(original.MatchTimeout));
             }
         });
+    }
+
+    [Test]
+    public void ThreadsGetTheirOwnHighlightRules ()
+    {
+        var filterParams = Highlighted("", Rule("error"));
+
+        var clone = filterParams.CloneForThread();
+
+        Assert.That(clone.HighlightCriteria, Is.Not.SameAs(filterParams.HighlightCriteria));
+        Assert.That(Hits(clone, "error", "ok"), Is.EqualTo(new[] { 0 }));
     }
 
     // Gigabytes of short-lived strings otherwise, for a filter over a large file.
@@ -144,5 +204,15 @@ public class FilterConditionTests
         public int LineNumber => 0;
 
         public ReadOnlyMemory<char> Text => FullLine;
+    }
+
+    private static FilterParams Highlighted (string? searchText, params HighlightEntry[] rules)
+    {
+        return new FilterParams { SearchText = searchText, OnlyHighlightedLines = true, HighlightCriteria = MarkerCriteria.ForHighlights(rules) };
+    }
+
+    private static HighlightEntry Rule (string text, bool isRegex = false, bool isWordMatch = false)
+    {
+        return new HighlightEntry { SearchText = text, IsRegex = isRegex, IsWordMatch = isWordMatch, BackgroundColor = Color.Red };
     }
 }

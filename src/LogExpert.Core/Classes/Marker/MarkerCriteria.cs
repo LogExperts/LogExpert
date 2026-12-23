@@ -47,6 +47,18 @@ public sealed class MarkerCriteria
         };
     }
 
+    /// <summary>Whether both match the same lines. Colors make no difference.</summary>
+    public bool MatchesSameLinesAs (MarkerCriteria other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Rules(this).SequenceEqual(Rules(other));
+
+        static IEnumerable<(string, bool, bool, bool)> Rules (MarkerCriteria criteria)
+        {
+            return criteria._entries.Where(IsVisual).Select(entry => (entry.SearchText, entry.IsRegex, entry.IsCaseSensitive, entry.IsWordMatch));
+        }
+    }
+
     public MarkerLine? Match (int lineNumber, ILogLineMemory line,
         Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>? getColumns = null,
         CancellationToken cancellationToken = default)

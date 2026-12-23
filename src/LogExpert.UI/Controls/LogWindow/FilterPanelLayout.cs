@@ -28,6 +28,7 @@ internal sealed record AdvancedFilterLayoutControls (
     CheckBox RangeCheckBox,
     CheckBox InvertCheckBox,
     CheckBox ColumnRestrictCheckBox,
+    CheckBox OnlyHighlightedCheckBox,
     Label BackSpreadLabel,
     Label ForeSpreadLabel,
     Label FuzzyLabel,
@@ -180,6 +181,8 @@ internal sealed class FilterPanelLayout (
         advancedFilter.InvertCheckBox.Left = nextLeft;
         advancedFilter.ColumnRestrictCheckBox.Left = nextLeft;
         nextLeft += Math.Max(advancedFilter.InvertCheckBox.Width, advancedFilter.ColumnRestrictCheckBox.Width) + FILTER_CONTROL_GAP;
+        advancedFilter.OnlyHighlightedCheckBox.Left = nextLeft;
+        nextLeft += advancedFilter.OnlyHighlightedCheckBox.Width + FILTER_CONTROL_GAP;
         advancedFilter.FilterToTabButton.Left = nextLeft;
         advancedFilter.ColumnButton.Left = nextLeft;
         advancedFilter.ColumnNamesLabel.Left = Math.Max(advancedFilter.FilterToTabButton.Right, advancedFilter.ColumnButton.Right) + FILTER_CONTROL_GAP;

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using ColumnizerLib;
 
 using LogExpert.Core.Classes.JsonConverters;
+using LogExpert.Core.Classes.Marker;
 using LogExpert.Core.Helpers;
 
 using Newtonsoft.Json;
@@ -60,6 +61,25 @@ public class FilterParams : ICloneable
     public bool IsRangeSearch { get; set; }
 
     public bool IsRegex { get; set; }
+
+    /// <summary>
+    /// Restricts the result to lines that match <see cref="HighlightCriteria"/>. All of them, if there is no search text.
+    /// </summary>
+    public bool OnlyHighlightedLines { get; set; }
+
+    /// <summary>
+    /// The rules for <see cref="OnlyHighlightedLines"/>. Not saved: they come from the current highlight group.
+    /// </summary>
+    [JsonIgnore]
+    [field: NonSerialized]
+    public MarkerCriteria HighlightCriteria { get; set; }
+
+    /// <summary>
+    /// Returns the column splitter of the calling thread, for <see cref="HighlightCriteria"/> in word mode. A columnizer is not thread-safe.
+    /// </summary>
+    [JsonIgnore]
+    [field: NonSerialized]
+    public Func<Func<int, ILogLineMemory, IReadOnlyList<ITextValueMemory>>> HighlightColumns { get; set; }
 
     // list of columns in which to search
     public Collection<int> ColumnList { get; } = [];
@@ -128,6 +148,7 @@ public class FilterParams : ICloneable
         var clone = CloneWithCurrentColumnizer();
         clone.Regex = CopyOf(Regex);
         clone.RangeRex = CopyOf(RangeRex);
+        clone.HighlightCriteria = HighlightCriteria?.CloneForThread();
         return clone;
 
         static Regex CopyOf (Regex regex) => regex == null ? null : new Regex(regex.ToString(), regex.Options, regex.MatchTimeout);

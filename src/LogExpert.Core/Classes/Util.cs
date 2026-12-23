@@ -71,6 +71,23 @@ public static class Util
         ArgumentNullException.ThrowIfNull(filterParams, nameof(filterParams));
         ArgumentNullException.ThrowIfNull(logLine, nameof(logLine));
 
+        if (!filterParams.OnlyHighlightedLines)
+        {
+            return TestTextCondition(filterParams, logLine, columnizerCallback);
+        }
+
+        // The text comes first, because a range must see every line.
+        return (string.IsNullOrEmpty(filterParams.SearchText) || TestTextCondition(filterParams, logLine, columnizerCallback))
+            && IsHighlighted(filterParams, logLine, columnizerCallback);
+    }
+
+    private static bool IsHighlighted (FilterParams filterParams, ILogLineMemory logLine, ILogLineMemoryColumnizerCallback columnizerCallback)
+    {
+        return filterParams.HighlightCriteria?.Match(columnizerCallback.LineNum, logLine, filterParams.HighlightColumns?.Invoke()) != null;
+    }
+
+    private static bool TestTextCondition (FilterParams filterParams, ILogLineMemory logLine, ILogLineMemoryColumnizerCallback columnizerCallback)
+    {
         // A repeated line does not start or end a range again.
         if (filterParams.IsRangeSearch && filterParams.IsLastLine(logLine.FullLine.Span))
         {

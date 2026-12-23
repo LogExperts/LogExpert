@@ -552,6 +552,9 @@ To sync the other windows while you select lines (mouse click or arrow keys), en
   <data name="LogWindow_UI_CheckBox_InvertMatch" xml:space="preserve">
         <value>Invert Match</value>
     </data>
+  <data name="LogWindow_UI_CheckBox_OnlyHighlightedLines" xml:space="preserve">
+        <value>Only highlighted lines</value>
+    </data>
   <data name="LogWindow_UI_CheckBox_AutoHide" xml:space="preserve">
         <value>Auto hide</value>
     </data>
@@ -578,6 +581,9 @@ To sync the other windows while you select lines (mouse click or arrow keys), en
     </data>
   <data name="LogWindow_UI_CheckBox_ToolTip_InvertMatch" xml:space="preserve">
         <value>Invert the search result</value>
+    </data>
+  <data name="LogWindow_UI_CheckBox_ToolTip_OnlyHighlightedLines" xml:space="preserve">
+        <value>Show only lines that the current highlight group marks. Without a search text, all of them are shown.</value>
     </data>
   <data name="LogWindow_UI_CheckBox_ToolTip_AutoHide" xml:space="preserve">
         <value>Hides the filter list after loading a filter</value>
@@ -644,6 +650,9 @@ To sync the other windows while you select lines (mouse click or arrow keys), en
     </data>
   <data name="LogTabWindow_UI_LogWindow_ToolTip_InvertMatch" xml:space="preserve">
         <value>(Invert match)</value>
+    </data>
+  <data name="LogTabWindow_UI_LogWindow_ToolTip_OnlyHighlightedLines" xml:space="preserve">
+        <value>(Only highlighted lines)</value>
     </data>
   <data name="LogTabWindow_UI_LogWindow_Tooltip_ColumnRestrict" xml:space="preserve">
         <value>Column restrict</value>
