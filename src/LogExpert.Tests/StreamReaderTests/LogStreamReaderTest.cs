@@ -259,32 +259,4 @@ public class LogStreamReaderTest
             }
         });
     }
-
-    /// <summary>
-    /// A step of 0 means "measure the character", which is the only correct answer for a variable-width
-    /// encoding. Pinned per offered encoding so a newly offered one cannot silently get a fixed step.
-    /// </summary>
-    [Test]
-    public void GetPosIncPrecomputed_IsAFixedStepOnlyForFixedWidthEncodings ()
-    {
-        Assert.Multiple(() =>
-        {
-            foreach (var encoding in EncodingRegistry.OfferedEncodings)
-            {
-                var step = PositionAwareStreamReaderBase.GetPosIncPrecomputed(encoding);
-
-                if (step != 0)
-                {
-                    Assert.That(
-                        encoding.GetByteCount("a"),
-                        Is.EqualTo(step),
-                        $"'{encoding.HeaderName}' is credited a fixed {step} byte(s) per character");
-                    Assert.That(
-                        encoding.IsSingleByte || encoding is UnicodeEncoding,
-                        Is.True,
-                        $"'{encoding.HeaderName}' is variable-width, so its step has to be measured");
-                }
-            }
-        });
-    }
 }

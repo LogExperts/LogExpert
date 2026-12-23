@@ -103,8 +103,8 @@ public interface ILogStreamReader : IDisposable
     /// <para>
     /// After reading a character, the <see cref="Position"/> property is automatically advanced by the
     /// number of bytes consumed from the stream. For single-byte encodings this is always 1, for UTF-16
-    /// this is always 2, but for variable-width encodings like UTF-8 this may be 1-4 bytes depending on
-    /// the character.
+    /// this is 2 per code unit, but for variable-width encodings like UTF-8 this may be 1-4 bytes depending
+    /// on the character. The bytes of a surrogate pair may all count with its first half.
     /// </para>
     /// <para>
     /// An implementation optimized purely for line-based reading may not support this method
