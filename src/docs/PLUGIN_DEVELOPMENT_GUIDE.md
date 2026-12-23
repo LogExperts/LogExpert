@@ -25,7 +25,7 @@ A plugin is a .NET class library with a class that implements one of these inter
 
 The class needs a public constructor without parameters. A file system plugin can have one that takes an `IFileSystemCallback` instead.
 
-**Use one DLL for each plugin.** Only columnizers can share one. LogExpert does not load other plugins from a DLL that contains a columnizer, and only the first of several context menu entries in a DLL.
+A DLL can contain several plugins, also of different kinds.
 
 ## Creating a columnizer
 
@@ -351,12 +351,12 @@ and [the fallback factory](../LogExpert.Core/Classes/Columnizer/ColumnizerPicker
 
 ## Context menu entries and keyword actions
 
-Create a project of its own for each of them, as described in [Creating a columnizer](#creating-a-columnizer).
+They are built and installed like a columnizer. You can add them to the same project.
 
 ```csharp
 using ColumnizerLib;
 
-namespace CountCharactersPlugin;
+namespace MyCustomColumnizer;
 
 public class CountCharacters : IContextMenuEntry
 {
@@ -376,7 +376,7 @@ public class CountCharacters : IContextMenuEntry
 ```csharp
 using ColumnizerLib;
 
-namespace WriteToFilePlugin;
+namespace MyCustomColumnizer;
 
 public class WriteToFile : IKeywordAction
 {

@@ -135,6 +135,9 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         _sessionHandler = new SessionHandler(PluginRegistry.PluginRegistry.Instance, request => _fileOperationService.AddFileTab(request), CloseAllTabs);
         _toolLaunchService = new ToolLaunchService(PluginRegistry.PluginRegistry.Instance);
 
+        // Loads the keyword actions. Log windows look for them by name, on background threads.
+        _ = PluginRegistry.PluginRegistry.Instance.RegisteredKeywordActions;
+
         _logWindowCoordinator = new LogWindowCoordinator(configManager, PluginRegistry.PluginRegistry.Instance, this, _tabController, _ledService, _fileOperationService);
 
         //Fix MainMenu and externalToolsToolStrip.Location, if the location has been changed in the designer

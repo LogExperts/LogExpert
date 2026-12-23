@@ -22,7 +22,7 @@ public class LazyPluginLoader<T> (string dllPath, PluginManifest? manifest, IFil
 {
     private readonly IFileSystemCallback? _fileSystemCallback = fileSystemCallback;
     private readonly Logger _logger = LogManager.GetCurrentClassLogger();
-    private T? _instance;
+    private readonly List<T> _instances = [];
     private readonly Lock _lock = new();
 
     /// <summary>
@@ -41,16 +41,16 @@ public class LazyPluginLoader<T> (string dllPath, PluginManifest? manifest, IFil
     public bool IsLoaded { get; private set; }
 
     /// <summary>
-    /// Gets the plugin instance, loading it on first access.
-    /// Thread-safe - multiple calls return the same instance.
+    /// Gets an instance of every plugin class in the DLL that implements the interface, loading them on first access.
+    /// Thread-safe - multiple calls return the same instances.
     /// </summary>
-    /// <returns>The plugin instance, or null if loading failed</returns>
-    public T? GetInstance ()
+    /// <returns>The plugin instances, empty if loading failed</returns>
+    public IReadOnlyList<T> GetInstances ()
     {
         // Fast path - already loaded
         if (IsLoaded)
         {
-            return _instance;
+            return _instances;
         }
 
         lock (_lock)
@@ -58,7 +58,7 @@ public class LazyPluginLoader<T> (string dllPath, PluginManifest? manifest, IFil
             // Double-check after acquiring lock
             if (IsLoaded)
             {
-                return _instance;
+                return _instances;
             }
 
             _logger.Info("Lazy loading {PluginType} from {FileName}", typeof(T).Name, Path.GetFileName(DllPath));
@@ -85,14 +85,15 @@ public class LazyPluginLoader<T> (string dllPath, PluginManifest? manifest, IFil
                     var instance = TryInstantiate(type);
                     if (instance != null)
                     {
-                        _instance = instance;
-                        IsLoaded = true;
+                        _instances.Add(instance);
                         _logger.Info("Successfully lazy loaded: {TypeName}", type.Name);
-                        return _instance;
                     }
                 }
 
-                _logger.Warn("No compatible type found in {FileName} for {InterfaceType}", Path.GetFileName(DllPath), typeof(T).Name);
+                if (_instances.Count == 0)
+                {
+                    _logger.Warn("No compatible type found in {FileName} for {InterfaceType}", Path.GetFileName(DllPath), typeof(T).Name);
+                }
             }
             catch (Exception ex) when (ex is ArgumentException or
                                              FileNotFoundException or
@@ -108,7 +109,7 @@ public class LazyPluginLoader<T> (string dllPath, PluginManifest? manifest, IFil
 
             // Mark as loaded even on failure to prevent retries
             IsLoaded = true;
-            return _instance;
+            return _instances;
         }
     }
 
@@ -150,13 +151,7 @@ public class LazyPluginLoader<T> (string dllPath, PluginManifest? manifest, IFil
             _logger.Error(ex.InnerException ?? ex, "Constructor threw exception for {TypeName}", type.Name);
             return null;
         }
-        catch (Exception ex) when (ex is ArgumentException or
-                                         ArgumentNullException or
-                                         MemberAccessException or
-                                         NotSupportedException or
-                                         MethodAccessException or
-                                         TargetParameterCountException or
-                                         SecurityException)
+        catch (Exception ex)
         {
             _logger.Error(ex, "Failed to instantiate {TypeName}", type.Name);
             return null;
