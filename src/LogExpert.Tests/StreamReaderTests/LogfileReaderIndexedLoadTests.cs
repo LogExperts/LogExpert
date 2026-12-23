@@ -203,6 +203,33 @@ internal sealed class LogfileReaderIndexedLoadTests
         reader.StopMonitoring();
     }
 
+    // An event is never split, so a buffer can get more lines than its maximum.
+    [TestCase(20)]
+    [TestCase(1_000)]
+    public void XmlEvent_LongerThanTheRestOfItsBuffer_KeepsAllItsLines (int longEventLines)
+    {
+        int[] lineCounts = [.. Enumerable.Repeat(1, 45), longEventLines, .. Enumerable.Repeat(1, 1_000), longEventLines];
+        var expected = lineCounts.SelectMany((count, id) => Enumerable.Range(0, count).Select(line => $"event {id} line {line}")).ToList();
+        File.WriteAllLines(_logFile, lineCounts.Select((count, id) =>
+            $"<log4j:event logger=\"t\" timestamp=\"1000\" level=\"INFO\" thread=\"m\"><log4j:message>{string.Join("\r\n", Enumerable.Range(0, count).Select(line => $"event {id} line {line}|"))}</log4j:message></log4j:event>"));
+        using var reader = new LogfileReader(_logFile, new EncodingOptions { Encoding = Encoding.UTF8 }, false, 2, LINES_PER_BUFFER, new MultiFileOptions(),
+            PluginRegistry.PluginRegistry.Instance, 5_000)
+        { IsXmlMode = true, XmlLogConfig = new Log4jXmlColumnizer.Log4jXmlColumnizer().GetXmlLogConfiguration() };
+
+        reader.ReadFiles();
+        Assert.That(reader.LineCount, Is.EqualTo(expected.Count));
+        AssertLines();
+        reader.BufferIndex.EvictLeastRecentlyUsed();
+        Assert.That(reader.BufferIndex.CreateSnapshot().Buffers.Any(buffer => buffer.IsDisposed), Is.True, "some buffers have to be read again");
+        AssertLines();
+
+        void AssertLines ()
+        {
+            var wrong = expected.Where((text, line) => reader.GetLogLineMemory(line)?.FullLine.ToString().Contains($"{text}|", StringComparison.Ordinal) != true);
+            Assert.That(wrong, Is.Empty);
+        }
+    }
+
     [Test]
     public void IndexedLoad_OfSeveralFiles_NumbersLinesAcrossFiles ()
     {

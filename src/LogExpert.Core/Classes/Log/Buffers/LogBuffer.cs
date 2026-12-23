@@ -18,7 +18,6 @@ public class LogBuffer
 #endif
 
     private LogLine[] _lineArray;
-    private int _lineArrayLength; // capacity of the rented array
     private int _reloadedLines;
     private List<char[]> _charBlocks;
 
@@ -146,25 +145,21 @@ public class LogBuffer
     /// Adds a log line to the internal collection at the specified file position.
     /// </summary>
     /// <remarks>
-    /// If the internal collection has reached its maximum capacity, the log line is not added. In debug builds, an
-    /// error is logged when this occurs.
+    /// The buffer grows beyond its maximum if necessary, because the lines of an XML event stay together.
     /// </remarks>
     /// <param name="lineMemory">The log line to add to the collection.</param>
     /// <param name="filePos">The file position associated with the log line.</param>
     public void AddLine (LogLine lineMemory, long filePos)
     {
-        if (LineCount < _lineArrayLength)
+        if (LineCount == _lineArray.Length)
         {
-            _lineArray[LineCount] = lineMemory;
-            LineCount++;
+            var larger = ArrayPool<LogLine>.Shared.Rent(LineCount * 2);
+            _lineArray.CopyTo(larger, 0);
+            _lineArray = larger; // the old one doesn't go back to the pool, another thread can still read from it
         }
-#if DEBUG
-        else
-        {
-            _logger.Error("AddLine overflow: LineCount={0} >= _lineArrayLength={1}", LineCount, _lineArrayLength);
-        }
-#endif
 
+        _lineArray[LineCount] = lineMemory;
+        LineCount++;
 #if DEBUG
         _filePositions.Add(filePos);
 #endif
@@ -339,11 +334,11 @@ public class LogBuffer
 
     #region Private Methods
 
-    // One more than the maximum: LogfileReader starts a new buffer only after a line beyond it.
+    // One more than the maximum: LogfileReader starts a new buffer only after a line beyond it. A buffer that is loaded
+    // again can have even more lines.
     private void RentLineArray ()
     {
-        _lineArray = ArrayPool<LogLine>.Shared.Rent(MAX_LINES + 1);
-        _lineArrayLength = _lineArray.Length;
+        _lineArray = ArrayPool<LogLine>.Shared.Rent(Math.Max(MAX_LINES + 1, LineCount));
     }
 
     /// <summary>
