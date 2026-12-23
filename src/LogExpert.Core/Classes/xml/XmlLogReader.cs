@@ -197,6 +197,10 @@ public class XmlLogReader : LogStreamReaderBase
                             break;
                         }
                     }
+                    else if (readChar == EndTag[0])
+                    {
+                        tagIndex = 1; // the character may start the end tag
+                    }
                     else
                     {
                         //_logger.logInfo("state = 2");
