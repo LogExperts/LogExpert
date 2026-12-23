@@ -14,6 +14,7 @@ jobs:
   release:
     runs-on: windows-latest
     name: Build and Release ${{ github.ref_name }}
+    environment: Production  # the Trusted Publishing policy on nuget.org requires it
 
     steps:
       - name: Checkout code
@@ -147,9 +148,9 @@ jobs:
         with:
           user: Hirogen
 
-      - name: Publish ColumnizerLib to nuget.org
+      - name: Publish ColumnizerLib and LogExpert to nuget.org
         if: steps.release-tag.outcome == 'success'
-        run: ./build.ps1 --target PublishColumnizerNuget --skip --configuration Release
+        run: ./build.ps1 --target PublishNuget --skip --configuration Release
         env:
           NugetApiKey: ${{ steps.nuget.outputs.NUGET_API_KEY }}
 

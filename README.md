@@ -30,7 +30,6 @@ Summary of (most) features:
 * Install via chocolatey
   ```choco install logexpert```
 * get the Nuget package [Link](https://www.nuget.org/packages/logexpert)
-  ```dotnet add package logexpert --version 1.30.0```
 * the ColumnizerLib can also be downloaded via nuget [Link](https://www.nuget.org/packages/ColumnizerLib)
   ```dotnet add package ColumnizerLib```
 

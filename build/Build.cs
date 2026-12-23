@@ -52,6 +52,8 @@ partial class Build : NukeBuild
 
     AbsolutePath ChocolateyDirectory => BinDirectory / "chocolatey";
 
+    AbsolutePath ChocolateyPackage => ChocolateyDirectory / $"logexpert.{VersionString}.nupkg";
+
     AbsolutePath ChocolateyTemplateFiles => RootDirectory / "chocolatey";
 
     AbsolutePath SftpFileSystemPackagex86 => BinDirectory / "SftpFileSystemx86/";
@@ -363,19 +365,21 @@ partial class Build : NukeBuild
             }
         });
 
-    Target PublishColumnizerNuget => _ => _
-        .DependsOn(ColumnizerLibCreate)
+    // The logexpert package on nuget.org is the one for Chocolatey.
+    Target PublishNuget => _ => _
+        .DependsOn(ColumnizerLibCreate, BuildChocolateyPackage)
     //.DependsOn(ColumnizerLibCreateNuget)
         .Requires(() => NugetApiKey)
         //.OnlyWhenDynamic(() => GitVersion.BranchName.Equals("master") || GitVersion.BranchName.Equals("origin/master"))
         .Executes(() =>
         {
-            // A version that is already on nuget.org is skipped, so only a new version in ColumnizerLib.csproj is published.
+            // A version that is already on nuget.org is skipped, so ColumnizerLib is only published with a new version in its csproj.
+            AbsolutePath[] packages = [BinDirectory.GlobFiles("ColumnizerLib.*.nupkg").Single(), ChocolateyPackage];
             DotNetNuGetPush(s => s
-                .SetTargetPath(BinDirectory.GlobFiles("ColumnizerLib.*.nupkg").Single())
                 .SetSource("https://api.nuget.org/v3/index.json")
                 .SetApiKey(NugetApiKey)
-                .EnableSkipDuplicate());
+                .EnableSkipDuplicate()
+                .CombineWith(packages, (settings, package) => settings.SetTargetPath(package)), completeOnFailure: true);
         });
 
     Target PublishChocolatey => _ => _
@@ -383,14 +387,12 @@ partial class Build : NukeBuild
         .Requires(() => ChocolateyApiKey)
         .Executes(() =>
         {
-            var file = ChocolateyDirectory / $"logexpert.{VersionString}.nupkg";
-
-            Chocolatey($"push {file} --key {ChocolateyApiKey:r} --source https://push.chocolatey.org/", exitHandler: process =>
+            Chocolatey($"push {ChocolateyPackage} --key {ChocolateyApiKey:r} --source https://push.chocolatey.org/", exitHandler: process =>
             {
                 // Running a release again must not fail. choco mentions "already exists" for other errors as well.
                 if (process.ExitCode != 0 && process.Output.Any(line => line.Text.Contains("cannot be modified")))
                 {
-                    Log.Information("{Package} is already on chocolatey.org", file.Name);
+                    Log.Information("{Package} is already on chocolatey.org", ChocolateyPackage.Name);
                     return;
                 }
 
@@ -425,7 +427,7 @@ partial class Build : NukeBuild
         });
 
     Target Publish => _ => _
-        .DependsOn(PublishChocolatey, PublishColumnizerNuget, PublishGithub);
+        .DependsOn(PublishChocolatey, PublishNuget, PublishGithub);
 
     Target PublishToAppveyor => _ => _
         .After(Publish, CreateSetup)
