@@ -6121,7 +6121,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 }
 
                 var currentLineNum = CurrentLineNum;
-                var (timeStamp, _) = GetTimestampForLine(currentLineNum, true);
+                var (timeStamp, _) = GetTimestampForLine(currentLineNum, false);
                 if (!timeStamp.Equals(DateTime.MinValue) && !_shouldTimestampDisplaySyncingCancel)
                 {
                     TimeSyncList.CurrentTimestamp = timeStamp;

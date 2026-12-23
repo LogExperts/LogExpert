@@ -107,12 +107,12 @@ internal partial class DateTimeDragControl : UserControl
     public Color HoverColor { get; set; }
 
     /// <summary>
-    /// Gets or sets the date and time value, adjusted to exclude milliseconds.
+    /// Gets or sets the date and time value, cut to whole seconds.
     /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
     public DateTime DateTime
     {
-        get => _dateTime.Subtract(TimeSpan.FromMilliseconds(_dateTime.Millisecond));
+        get => _dateTime.AddTicks(-(_dateTime.Ticks % TimeSpan.TicksPerSecond));
         set
         {
             _dateTime = value;

@@ -12,7 +12,7 @@ public sealed class TimestampLocator (ITimestampSource source)
     /// </summary>
     /// <param name="lineNum">The line to start scanning backward from.</param>
     /// <param name="lineCount">The number of lines currently available (<c>ILogfileReader.LineCount</c>).</param>
-    /// <param name="roundToSeconds">If true, the returned timestamp has its millisecond component zeroed.</param>
+    /// <param name="roundToSeconds">If true, the returned timestamp is cut to whole seconds.</param>
     /// <param name="token">Checked once per line; a cancelled token stops the scan and returns MinValue.</param>
     /// <returns>The timestamp found, or <see cref="DateTime.MinValue"/> if none was, and the line
     /// number it was found on (unchanged from <paramref name="lineNum"/> if scanning never moved).</returns>
@@ -55,7 +55,7 @@ public sealed class TimestampLocator (ITimestampSource source)
                     timestamp = source.Columnizer.GetTimestamp(source.Callback, logLine);
                     if (roundToSeconds)
                     {
-                        timestamp = timestamp.Subtract(TimeSpan.FromMilliseconds(timestamp.Millisecond));
+                        timestamp = timestamp.AddTicks(-(timestamp.Ticks % TimeSpan.TicksPerSecond));
                     }
 
                     lineNum--;
@@ -77,7 +77,7 @@ public sealed class TimestampLocator (ITimestampSource source)
     /// </summary>
     /// <param name="lineNum">The line to start scanning forward from.</param>
     /// <param name="lineCount">The number of lines currently available (<c>ILogfileReader.LineCount</c>).</param>
-    /// <param name="roundToSeconds">If true, the returned timestamp has its millisecond component zeroed.</param>
+    /// <param name="roundToSeconds">If true, the returned timestamp is cut to whole seconds.</param>
     /// <returns>The timestamp found, or <see cref="DateTime.MinValue"/> if none was, and the line
     /// number it was found on (unchanged from <paramref name="lineNum"/> if scanning never moved).</returns>
     public (DateTime timestamp, int lineNumber) FindForward (int lineNum, int lineCount, bool roundToSeconds)
@@ -108,7 +108,7 @@ public sealed class TimestampLocator (ITimestampSource source)
                     timestamp = source.Columnizer.GetTimestamp(source.Callback, logLine);
                     if (roundToSeconds)
                     {
-                        timestamp = timestamp.Subtract(TimeSpan.FromMilliseconds(timestamp.Millisecond));
+                        timestamp = timestamp.AddTicks(-(timestamp.Ticks % TimeSpan.TicksPerSecond));
                     }
 
                     lineNum++;
@@ -131,7 +131,7 @@ public sealed class TimestampLocator (ITimestampSource source)
     /// <param name="timestamp">The timestamp to search for.</param>
     /// <param name="fromLine">Line to start the binary search from.</param>
     /// <param name="lineCount">The number of lines currently available (<c>ILogfileReader.LineCount</c>).</param>
-    /// <param name="roundToSeconds">If true, timestamps are compared with their millisecond component zeroed.</param>
+    /// <param name="roundToSeconds">If true, the timestamps of the lines are cut to whole seconds before they are compared.</param>
     /// <param name="token">Checked by the underlying scans; a cancelled token unwinds the search early.</param>
     /// <returns>
     /// The line number of the first line carrying <paramref name="timestamp"/>. If no line carries
