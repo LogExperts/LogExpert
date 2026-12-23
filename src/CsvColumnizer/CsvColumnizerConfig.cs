@@ -60,7 +60,8 @@ public class CsvColumnizerConfig
             Escape = EscapeChar,
             Quote = QuoteChar,
             Comment = CommentChar,
-            HasHeaderRecord = HasFieldNames
+            HasHeaderRecord = HasFieldNames,
+            Mode = QuoteChar == '\0' ? CsvHelper.CsvMode.NoEscape : CsvHelper.CsvMode.RFC4180 // without a quote character, '"' is text
         };
     }
 

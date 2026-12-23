@@ -59,11 +59,16 @@ public partial class CsvColumnizerConfigDlg : Form
     private void RetrieveValues ()
     {
         _config.DelimiterChar = delimiterTextBox.Text;
-        _config.QuoteChar = textBoxQuoteChar.Text[0];
-        _config.EscapeChar = checkBoxEscape.Checked ? textboxEscapeChar.Text[0] : '\0';
-        _config.CommentChar = textBoxCommentChar.Text[0];
+        _config.QuoteChar = GetChar(textBoxQuoteChar, '\0');
+        _config.EscapeChar = checkBoxEscape.Checked ? GetChar(textboxEscapeChar, '\0') : '\0';
+        _config.CommentChar = GetChar(textBoxCommentChar, ' '); // a space means that there are no comments
         _config.HasFieldNames = checkBoxFieldNames.Checked;
         _config.MinColumns = (int)numericUpDownMinColumns.Value;
+    }
+
+    private static char GetChar (TextBox textBox, char valueIfEmpty)
+    {
+        return textBox.Text.Length > 0 ? textBox.Text[0] : valueIfEmpty;
     }
 
     #endregion

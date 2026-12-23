@@ -236,6 +236,36 @@ public class CSVColumnizerTest
         }
     }
 
+    // "x;y" is one field with the quote character, and a line that starts with '#' is hidden with the comment character.
+    [TestCase("textBoxCommentChar", "x;y|z", false)]
+    [TestCase("textBoxQuoteChar", "\"x|y\"|z", true)]
+    [TestCase("textboxEscapeChar", "x;y|z", true)]
+    [Apartment(ApartmentState.STA)]
+    public void Configure_AnEmptiedBox_MeansNoSuchCharacter (string boxName, string expectedFields, bool isCommentHidden)
+    {
+        var directory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"LogExpertCsvTests_{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            CsvColumnizer.CsvColumnizer configured = new();
+            Configure(configured, directory, "a;b", dialog => dialog.Controls.Find(boxName, true).Single().Text = string.Empty);
+            Configure(configured, directory, "a;b", _ => { }); // the window can show and save it again
+            CsvColumnizer.CsvColumnizer other = new();
+            other.LoadConfig(directory);
+
+            foreach (var columnizer in new[] { configured, other })
+            {
+                _ = ReadColumns(columnizer, "a;b");
+                var fields = columnizer.SplitLine(null, new CsvLogLine("\"x;y\";z", 1)).ColumnValues.Select(field => field.FullValue.ToString());
+                Assert.That(fields, Is.EqualTo(expectedFields.Split('|')));
+                Assert.That(columnizer.PreProcessLine("#1;2".AsMemory(), 1, 1).IsEmpty, Is.EqualTo(isCommentHidden));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
     // Empty after a crash while it was saved, or with the delimiter that older versions have saved.
     [TestCase("")]
     [TestCase("null")]
