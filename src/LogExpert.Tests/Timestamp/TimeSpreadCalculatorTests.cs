@@ -25,6 +25,8 @@ namespace LogExpert.Tests.Timestamp;
 [TestFixture]
 public class TimeSpreadCalculatorTests
 {
+    private const long DAY = 24 * 60 * 60 * 1000;
+
     private static readonly DateTime StartTime = new(2026, 1, 1, 10, 0, 0);
 
     [TestCase(false)]
@@ -72,18 +74,21 @@ public class TimeSpreadCalculatorTests
         });
     }
 
-    [Test]
-    public async Task Calculate_LineModeIrregularGaps_LargerGapIsDarker ()
+    // An int of milliseconds ends at about 24.8 days: with 8 days only the sum is longer, with 30 days every gap.
+    [TestCase(30_000)]
+    [TestCase(8 * DAY)]
+    [TestCase(30 * DAY)]
+    public async Task Calculate_LineModeIrregularGaps_LargerGapIsDarker (long spacing)
     {
-        var entries = await Calculate(false, 100, 0, 30000, 60000, 150000, 180000, 210000).ConfigureAwait(false);
+        var entries = await Calculate(false, 100, 0, spacing, 2 * spacing, 5 * spacing, 6 * spacing, 7 * spacing).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(entries.Select(e => e.LineNum), Is.EqualTo([1, 2, 3, 4]));
             Assert.That(entries.Select(e => e.Timestamp), Is.EqualTo(
             [
-                StartTime.AddSeconds(30), StartTime.AddSeconds(60),
-                StartTime.AddSeconds(150), StartTime.AddSeconds(180)
+                StartTime.AddMilliseconds(spacing), StartTime.AddMilliseconds(2 * spacing),
+                StartTime.AddMilliseconds(5 * spacing), StartTime.AddMilliseconds(6 * spacing)
             ]));
             Assert.That(entries[1].Value, Is.EqualTo(255));
             Assert.That(entries[2].Value, Is.LessThan(entries[1].Value));
@@ -108,7 +113,8 @@ public class TimeSpreadCalculatorTests
 
     [TestCase(1000, 6)]
     [TestCase(1, 100)]
-    public async Task Calculate_TimeModeUniformSpacing_ProducesEqualDensity (int spacing, int displayHeight)
+    [TestCase(30 * DAY, 6)]
+    public async Task Calculate_TimeModeUniformSpacing_ProducesEqualDensity (long spacing, int displayHeight)
     {
         var entries = await Calculate(true, displayHeight, 0, spacing, 2 * spacing,
             3 * spacing, 4 * spacing, 5 * spacing, 6 * spacing).ConfigureAwait(false);
@@ -139,7 +145,7 @@ public class TimeSpreadCalculatorTests
         });
     }
 
-    private static async Task<List<SpreadEntry>> Calculate (bool timeMode, int displayHeight, params int?[] milliseconds)
+    private static async Task<List<SpreadEntry>> Calculate (bool timeMode, int displayHeight, params long?[] milliseconds)
     {
         var source = SourceOver(milliseconds);
         var calculator = new TimeSpreadCalculator(new TimestampLocator(source), source)
@@ -162,7 +168,7 @@ public class TimeSpreadCalculatorTests
         }
     }
 
-    private static ITimestampSource SourceOver (int?[] milliseconds)
+    private static ITimestampSource SourceOver (long?[] milliseconds)
     {
         var reader = new Mock<ILogfileReader>();
         _ = reader.Setup(r => r.LineCount).Returns(milliseconds.Length);
@@ -184,7 +190,7 @@ public class TimeSpreadCalculatorTests
         _ = columnizer.Setup(c => c.IsTimeshiftImplemented()).Returns(true);
         _ = columnizer.Setup(c => c.GetTimestamp(It.IsAny<ILogLineMemoryColumnizerCallback>(), It.IsAny<ILogLineMemory>()))
             .Returns((ILogLineMemoryColumnizerCallback _, ILogLineMemory line) =>
-                line.FullLine.IsEmpty ? DateTime.MinValue : StartTime.AddMilliseconds(int.Parse(line.FullLine.Span, CultureInfo.InvariantCulture)));
+                line.FullLine.IsEmpty ? DateTime.MinValue : StartTime.AddMilliseconds(long.Parse(line.FullLine.Span, CultureInfo.InvariantCulture)));
 
         var source = new Mock<ITimestampSource>();
         _ = source.Setup(s => s.Reader).Returns(reader.Object);

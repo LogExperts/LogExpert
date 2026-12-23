@@ -30,7 +30,7 @@ internal class TimeSpreadCalculator
     private DateTime _startTimestamp;
 
     // for DoCalc
-    private int _timePerLine;
+    private long _timePerLine;
 
     #endregion
 
@@ -201,13 +201,13 @@ internal class TimeSpreadCalculator
         (_startTimestamp, lineNum) = _locator.FindForward(lineNum, lineCount, false);
         (_endTimestamp, lastLineNum) = _locator.FindBackward(lastLineNum, lineCount, false);
 
-        var timePerLineSum = 0;
+        var timePerLineSum = 0L;
 
         if (_startTimestamp != DateTime.MinValue && _endTimestamp != DateTime.MinValue)
         {
             var overallSpan = _endTimestamp - _startTimestamp;
-            var overallSpanMillis = (int)(overallSpan.Ticks / TimeSpan.TicksPerMillisecond);
-            _timePerLine = (int)Math.Round(overallSpanMillis / (double)_lineCount);
+            var overallSpanMillis = overallSpan.Ticks / TimeSpan.TicksPerMillisecond;
+            _timePerLine = (long)Math.Round(overallSpanMillis / (double)_lineCount);
             (var oldTime, lineNum) = _locator.FindForward(lineNum, lineCount, false);
             var step = _lineCount > _displayHeight
                 ? (int)Math.Round(_lineCount / (double)_displayHeight)
@@ -227,7 +227,7 @@ internal class TimeSpreadCalculator
                 {
                     var span = time - oldTime;
                     maxList.Add(span);
-                    timePerLineSum += (int)(span.Ticks / TimeSpan.TicksPerMillisecond);
+                    timePerLineSum += span.Ticks / TimeSpan.TicksPerMillisecond;
                     newDiffList.Add(new SpreadEntry(i, 0, time));
                     oldTime = time;
                 }
@@ -241,7 +241,7 @@ internal class TimeSpreadCalculator
             lock (_diffListLock)
             {
                 DiffList = newDiffList;
-                _timePerLine = (int)Math.Round(timePerLineSum / ((double)(lastLineNum + 1) / step));
+                _timePerLine = (long)Math.Round(timePerLineSum / ((double)(lastLineNum + 1) / step));
                 _ = CalcValuesViaLines(_timePerLine);
                 OnCalcDone(EventArgs.Empty);
             }
@@ -360,7 +360,7 @@ internal class TimeSpreadCalculator
         }
     }
 
-    private DateTime CalcValuesViaLines (int timePerLine)
+    private DateTime CalcValuesViaLines (long timePerLine)
     {
         var oldTime = DateTime.MinValue;
 
@@ -371,7 +371,7 @@ internal class TimeSpreadCalculator
             foreach (var entry in DiffList)
             {
                 var span = entry.Timestamp - oldTime;
-                double diffFromAverage = (int)(span.Ticks / TimeSpan.TicksPerMillisecond) - timePerLine;
+                double diffFromAverage = (span.Ticks / TimeSpan.TicksPerMillisecond) - timePerLine;
 
                 if (diffFromAverage < 0)
                 {
