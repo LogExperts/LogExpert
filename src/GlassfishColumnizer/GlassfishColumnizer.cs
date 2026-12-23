@@ -9,9 +9,8 @@ internal class GlassfishColumnizer : ILogLineMemoryXmlColumnizer
     #region Fields
 
     public const int COLUMN_COUNT = 2;
-    private const string DATETIME_FORMAT = "yyyy-MM-ddTHH:mm:ss.fffzzzz";
+    private const string DATETIME_FORMAT = "yyyy-MM-ddTHH:mm:ss.FFFFFFFK";
     private const string DATETIME_FORMAT_OUT = "yyyy-MM-dd HH:mm:ss.fff";
-    private const int MIN_TIMESTAMP_LENGTH = 28;
     private const char SEPARATOR_CHAR = '|';
 
     private static readonly XmlConfig _xmlConfig = new();
@@ -92,9 +91,9 @@ internal class GlassfishColumnizer : ILogLineMemoryXmlColumnizer
     /// Parses a log line into its constituent columns according to the columnizer's format.
     /// </summary>
     /// <remarks>
-    /// If the input line does not conform to the expected format or is too short, only the log message column is
-    /// populated and date/time columns are left blank. The method is tolerant of malformed input and will not throw for
-    /// common formatting issues.
+    /// If the input line does not conform to the expected format, only the log message column is populated and
+    /// date/time columns are left blank. The method is tolerant of malformed input and will not throw for common
+    /// formatting issues.
     /// </remarks>
     /// <param name="callback">
     /// A callback interface used to provide context or services required during columnization.
@@ -130,15 +129,6 @@ internal class GlassfishColumnizer : ILogLineMemoryXmlColumnizer
         if (temp.Span.EndsWith("|#]", StringComparison.OrdinalIgnoreCase))
         {
             temp = temp[..^3];
-        }
-
-        // If the line is too short (i.e. does not follow the format for this columnizer) return the whole line content
-        // in column 2 (the log message column). Date and time column will be left blank.
-        if (temp.Length < MIN_TIMESTAMP_LENGTH)
-        {
-            columns[1].FullValue = temp;
-            cLogLine.ColumnValues = [.. columns.Select(a => a as IColumnMemory)];
-            return cLogLine;
         }
 
         try
@@ -257,13 +247,8 @@ internal class GlassfishColumnizer : ILogLineMemoryXmlColumnizer
             temp = temp[..^3];
         }
 
-        if (temp.Span.Length < MIN_TIMESTAMP_LENGTH)
-        {
-            return DateTime.MinValue;
-        }
-
         var endIndex = temp.Span.IndexOf(SEPARATOR_CHAR);
-        if (endIndex is > MIN_TIMESTAMP_LENGTH or < 0)
+        if (endIndex < 0)
         {
             return DateTime.MinValue;
         }
