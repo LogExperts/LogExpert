@@ -121,12 +121,12 @@ internal static class Program
 
             try
             {
-                Mutex mutex = new(false, "Local\\LogExpertInstanceMutex" + pId, out var isCreated);
+                var mutex = CreateInstanceMutex(pId);
                 string[] positionalFiles = parseResult.GetValue(options.FilesArgument) ?? [];
                 var absoluteFilePaths = GenerateAbsoluteFilePaths(positionalFiles);
                 var targetLine = parseResult.GetValue(options.LineOption);
 
-                if (isCreated)
+                if (mutex != null)
                 {
                     // first application instance
                     Application.EnableVisualStyles();
@@ -145,7 +145,7 @@ internal static class Program
                     LogExpertProxy proxy = new(logWin);
                     LogExpertApplicationContext context = new(proxy, logWin);
 
-                    _ = Task.Run(() => RunServerLoopAsync(SendMessageToProxy, proxy, cts.Token));
+                    _ = Task.Run(() => RunServerLoopAsync(pId, SendMessageToProxy, proxy, cts.Token));
 
                     Application.Run(context);
                 }
@@ -162,7 +162,7 @@ internal static class Program
                         {
                             var wi = WindowsIdentity.GetCurrent();
                             var command = SerializeCommandIntoNonFormattedJSON(absoluteFilePaths, settings.Preferences.AllowOnlyOneInstance, targetLine);
-                            SendCommandToServer(command);
+                            SendCommandToServer(pId, command);
                             ipcSucceeded = true;
                             break;
                         }
@@ -201,13 +201,12 @@ internal static class Program
                     {
                         // IPC succeeded - exit this instance
                         _logger.Info("Files sent to existing instance via IPC, exiting");
-                        mutex.Close();
                         cts.Cancel();
                         return;
                     }
                 }
 
-                mutex.Close();
+                mutex?.Close();
                 cts.Cancel();
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException
@@ -349,9 +348,30 @@ internal static class Program
         return true;
     }
 
-    private static void SendCommandToServer (string command)
+    // Returns null if another instance is running in this session.
+    internal static Mutex? CreateInstanceMutex (int sessionId)
     {
-        using var client = new NamedPipeClientStream(".", PIPE_SERVER_NAME, PipeDirection.Out);
+        // Versions up to 1.50 use "LogExpertInstanceMutex" and listen on another pipe.
+        Mutex mutex = new(false, $"Local\\LogExpertSessionMutex{sessionId}", out var isFirstInstance);
+        if (isFirstInstance)
+        {
+            return mutex;
+        }
+
+        // An open handle would keep the mutex alive after the first instance has closed.
+        mutex.Close();
+        return null;
+    }
+
+    // Pipe names are shared by all Windows sessions, the instance mutex is not.
+    private static string GetPipeName (int sessionId)
+    {
+        return $"{PIPE_SERVER_NAME}_{sessionId}";
+    }
+
+    internal static void SendCommandToServer (int sessionId, string command)
+    {
+        using var client = new NamedPipeClientStream(".", GetPipeName(sessionId), PipeDirection.Out);
 
         try
         {
@@ -383,12 +403,12 @@ internal static class Program
     }
 
     [SupportedOSPlatform("windows")]
-    private static async Task RunServerLoopAsync (Action<IpcMessage, LogExpertProxy> onCommand, LogExpertProxy proxy, CancellationToken cancellationToken)
+    internal static async Task RunServerLoopAsync (int sessionId, Action<IpcMessage, LogExpertProxy> onCommand, LogExpertProxy proxy, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
             using var server = new NamedPipeServerStream(
-                PIPE_SERVER_NAME,
+                GetPipeName(sessionId),
                 PipeDirection.In,
                 1,
                 PipeTransmissionMode.Message,
