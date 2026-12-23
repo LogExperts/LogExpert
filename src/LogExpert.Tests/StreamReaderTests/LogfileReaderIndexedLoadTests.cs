@@ -139,6 +139,97 @@ internal sealed class LogfileReaderIndexedLoadTests
         Assert.That(reader.GetLogLineMemory(499).FullLine.ToString(), Is.EqualTo("line 998"));
     }
 
+    // The columnizer gets the line number in the file, so it can hide the first line of every file.
+    [Test]
+    public void PreProcessColumnizer_WithSeveralFiles_GetsTheLineNumbersOfEachFile ()
+    {
+        var second = Path.Join(_testDirectory, "second.log");
+        File.WriteAllLines(_logFile, Enumerable.Range(0, 730).Select(i => $"first {i}"));
+        File.WriteAllLines(second, Enumerable.Range(0, 410).Select(i => $"second {i}"));
+        List<string> wrong = [];
+        var dropFirst = new Mock<IPreProcessColumnizerMemory>();
+        _ = dropFirst.Setup(columnizer => columnizer.PreProcessLine(It.IsAny<ReadOnlyMemory<char>>(), It.IsAny<int>(), It.IsAny<int>()))
+            .Returns((ReadOnlyMemory<char> line, int _, int realLine) =>
+            {
+                if (!line.ToString().EndsWith($" {realLine}", StringComparison.Ordinal))
+                {
+                    wrong.Add($"{line} got {realLine}");
+                }
+
+                return realLine == 0 ? ReadOnlyMemory<char>.Empty : line;
+            });
+        using var reader = new LogfileReader([_logFile, second], new EncodingOptions { Encoding = Encoding.UTF8 }, 2, LINES_PER_BUFFER,
+            new MultiFileOptions(), PluginRegistry.PluginRegistry.Instance, 500, NullProgressReporter.Instance)
+        { PreProcessColumnizer = dropFirst.Object };
+
+        reader.ReadFiles();
+        reader.BufferIndex.EvictLeastRecentlyUsed();
+        Assert.That(reader.BufferIndex.CreateSnapshot().Buffers.Any(buffer => buffer.IsDisposed), Is.True, "some buffers have to be read again");
+        var texts = Enumerable.Range(0, reader.LineCount).Select(line => reader.GetLogLineMemory(line).FullLine.ToString()).ToList();
+
+        Assert.That(wrong, Is.Empty);
+        Assert.That(texts, Is.EqualTo(Enumerable.Range(1, 729).Select(i => $"first {i}").Concat(Enumerable.Range(1, 409).Select(i => $"second {i}"))));
+    }
+
+    // Without its own lines, the buffer of the second file knows only the number of dropped ones.
+    [Test]
+    public void PreProcessColumnizer_LinesAppendedToAFileWithOnlyDroppedLines_KeepTheirNumbers ([Values] bool isEvicted)
+    {
+        var second = Path.Join(_testDirectory, "second.log");
+        File.WriteAllLines(_logFile, Enumerable.Range(0, 2_000).Select(i => $"first {i}"));
+        File.WriteAllLines(second, ["second 0"]);
+        var dropFirst = new Mock<IPreProcessColumnizerMemory>();
+        _ = dropFirst.Setup(columnizer => columnizer.PreProcessLine(It.IsAny<ReadOnlyMemory<char>>(), It.IsAny<int>(), It.IsAny<int>()))
+            .Returns((ReadOnlyMemory<char> line, int _, int realLine) => realLine == 0 ? ReadOnlyMemory<char>.Empty : line);
+        using var reader = new LogfileReader([_logFile, second], new EncodingOptions { Encoding = Encoding.UTF8 }, 2, LINES_PER_BUFFER,
+            new MultiFileOptions(), PluginRegistry.PluginRegistry.Instance, 500, NullProgressReporter.Instance, useExplicitFileList: true)
+        { PreProcessColumnizer = dropFirst.Object };
+        reader.StartMonitoring();
+        Assert.That(() => reader.BufferIndex.BufferCount > 0 && reader.BufferIndex.CreateSnapshot().Buffers[^1].LineCount == 0, Is.True.After(10_000, 20), "the second file is read");
+        Assert.That(reader.LineCount, Is.EqualTo(1_999));
+
+        for (var i = 1; i <= 3; i++)
+        {
+            if (isEvicted)
+            {
+                reader.BufferIndex.GetLastBuffer().EvictContent();
+            }
+
+            File.AppendAllLines(second, [$"second {i}"]);
+            Assert.That(() => reader.LineCount, Is.EqualTo(1_999 + i).After(5_000, 20));
+            Assert.That(reader.GetLogLineMemory(1_998 + i).FullLine.ToString(), Is.EqualTo($"second {i}"));
+        }
+
+        reader.StopMonitoring();
+    }
+
+    // An event is never split, so a buffer can get more lines than its maximum.
+    [TestCase(20)]
+    [TestCase(1_000)]
+    public void XmlEvent_LongerThanTheRestOfItsBuffer_KeepsAllItsLines (int longEventLines)
+    {
+        int[] lineCounts = [.. Enumerable.Repeat(1, 45), longEventLines, .. Enumerable.Repeat(1, 1_000), longEventLines];
+        var expected = lineCounts.SelectMany((count, id) => Enumerable.Range(0, count).Select(line => $"event {id} line {line}")).ToList();
+        File.WriteAllLines(_logFile, lineCounts.Select((count, id) =>
+            $"<log4j:event logger=\"t\" timestamp=\"1000\" level=\"INFO\" thread=\"m\"><log4j:message>{string.Join("\r\n", Enumerable.Range(0, count).Select(line => $"event {id} line {line}|"))}</log4j:message></log4j:event>"));
+        using var reader = new LogfileReader(_logFile, new EncodingOptions { Encoding = Encoding.UTF8 }, false, 2, LINES_PER_BUFFER, new MultiFileOptions(),
+            PluginRegistry.PluginRegistry.Instance, 5_000)
+        { IsXmlMode = true, XmlLogConfig = new Log4jXmlColumnizer.Log4jXmlColumnizer().GetXmlLogConfiguration() };
+
+        reader.ReadFiles();
+        Assert.That(reader.LineCount, Is.EqualTo(expected.Count));
+        AssertLines();
+        reader.BufferIndex.EvictLeastRecentlyUsed();
+        Assert.That(reader.BufferIndex.CreateSnapshot().Buffers.Any(buffer => buffer.IsDisposed), Is.True, "some buffers have to be read again");
+        AssertLines();
+
+        void AssertLines ()
+        {
+            var wrong = expected.Where((text, line) => reader.GetLogLineMemory(line)?.FullLine.ToString().Contains($"{text}|", StringComparison.Ordinal) != true);
+            Assert.That(wrong, Is.Empty);
+        }
+    }
+
     [Test]
     public void IndexedLoad_OfSeveralFiles_NumbersLinesAcrossFiles ()
     {

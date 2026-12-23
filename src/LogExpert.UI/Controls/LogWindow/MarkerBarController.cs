@@ -395,7 +395,7 @@ internal sealed class MarkerBarController : IDisposable
         {
             // Initialization may read file headers. Run it on the discovery workers, never the UI thread.
             using var _ = creationLock.EnterScope();
-            var workerColumnizer = snapshot?.CreateSnapshot() ?? ColumnizerPicker.CloneMemoryColumnizer(template, directory)
+            var workerColumnizer = snapshot?.CreateSnapshot() ?? ColumnizerPicker.CloneWithFileSettings(template, directory)
                 ?? throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture,
                     Resources.Columnizer_SnapshotUnavailable, template.GetName()));
             if (snapshot == null)

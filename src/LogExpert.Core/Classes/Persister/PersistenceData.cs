@@ -24,6 +24,11 @@ public class PersistenceData
     public ILogLineMemoryColumnizer Columnizer { get; set; }
 
     /// <summary>
+    /// The settings of a columnizer that implements <see cref="IColumnizerFileSettingsMemory"/>, otherwise null.
+    /// </summary>
+    public string ColumnizerSettings { get; set; }
+
+    /// <summary>
     /// Deprecated: Use Columnizer property instead. This is kept for backward compatibility with old session files.
     /// </summary>
     [Obsolete("Use Columnizer property instead. This property is kept for backward compatibility.")]

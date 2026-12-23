@@ -46,6 +46,7 @@ public static class SessionFileComposer
             MultiFileNames = snapshot.MultiFileNames,
             FilterParamsList = snapshot.FilterParams is null ? [] : [snapshot.FilterParams],
             Columnizer = snapshot.Columnizer,
+            ColumnizerSettings = snapshot.ColumnizerSettings,
             FilterTabDataList =
             [
                 .. snapshot.FilterTabs.Select(tab => new FilterTabData
@@ -94,6 +95,7 @@ public static class SessionFileComposer
             MultiFileNames = persistenceData.MultiFileNames,
             FilterParams = persistenceData.FilterParamsList.Count > 0 ? persistenceData.FilterParamsList[0] : null,
             Columnizer = persistenceData.Columnizer,
+            ColumnizerSettings = persistenceData.ColumnizerSettings,
             FilterTabs =
             [
                 .. persistenceData.FilterTabDataList.Select(tab => new FilterTabSnapshot

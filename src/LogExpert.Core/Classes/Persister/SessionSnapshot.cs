@@ -79,6 +79,12 @@ public class SessionSnapshot
     public ILogLineMemoryColumnizer Columnizer { get; set; }
 
     /// <summary>
+    /// What <see cref="IColumnizerFileSettingsMemory.GetFileSettings"/> has returned, or <c>null</c> when the settings of
+    /// the columnizer don't belong to the file, or when an older version has written the Session File.
+    /// </summary>
+    public string ColumnizerSettings { get; set; }
+
+    /// <summary>
     /// The window's Filter Pipe tabs. Each child carries its own full nested snapshot, so the
     /// whole tab tree rides along on save and load.
     /// </summary>

@@ -13,7 +13,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\CsvColumnizer\CsvColumnizer.csproj" />
     <ProjectReference Include="..\JsonColumnizer\JsonColumnizer.csproj" />
+    <ProjectReference Include="..\Log4jXmlColumnizer\Log4jXmlColumnizer.csproj" />
     <ProjectReference Include="..\LogExpert\LogExpert.csproj" />
   </ItemGroup>
 

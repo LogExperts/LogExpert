@@ -1268,10 +1268,10 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
             try
             {
                 var lineCount = logBuffer.LineCount;
-                var droppedLines = logBuffer.PrevBuffersDroppedLinesSum;
+                var droppedLines = logBuffer.PrevBuffersDroppedLinesSum + logBuffer.DroppedLinesCount;
                 filePos = reader.Position;
 
-                var (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.StartLine + logBuffer.LineCount + droppedLines);
+                var (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.PrevBuffersLinesSum + logBuffer.LineCount + droppedLines);
 
                 while (success)
                 {
@@ -1284,7 +1284,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
                     {
                         logBuffer.DroppedLinesCount += 1;
                         droppedLines++;
-                        (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.StartLine + logBuffer.LineCount + droppedLines);
+                        (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.PrevBuffersLinesSum + logBuffer.LineCount + droppedLines);
                         continue;
                     }
 
@@ -1315,6 +1315,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
                             newBuffer.StartLine = lineNum;
                             newBuffer.StartPos = filePos;
                             newBuffer.PrevBuffersDroppedLinesSum = droppedLines;
+                            newBuffer.PrevBuffersLinesSum = logBuffer.PrevBuffersLinesSum + logBuffer.LineCount;
 
                             using (upgradeabelLock.UpgradeToWrite())
                             {
@@ -1332,7 +1333,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
                         }
                     }
 
-                    (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.StartLine + logBuffer.LineCount + droppedLines);
+                    (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + logBuffer.LineCount, logBuffer.PrevBuffersLinesSum + logBuffer.LineCount + droppedLines);
                 }
 
                 logBuffer.Size = filePos - logBuffer.StartPos;
@@ -1412,9 +1413,12 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
 
         using var _ = BufferIndex.AcquireWriteLock();
         var startPos = 0L;
+        var fileStartLine = startLine;
         foreach (var segment in segments)
         {
-            BufferIndex.AddEvicted(LogBuffer.CreateEvicted(logFileInfo, _maxLinesPerBuffer, startLine, segment.LineCount, startPos, segment.EndPos - startPos));
+            var buffer = LogBuffer.CreateEvicted(logFileInfo, _maxLinesPerBuffer, startLine, segment.LineCount, startPos, segment.EndPos - startPos);
+            buffer.PrevBuffersLinesSum = startLine - fileStartLine;
+            BufferIndex.AddEvicted(buffer);
             startLine += segment.LineCount;
             startPos = segment.EndPos;
         }
@@ -1525,7 +1529,7 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
 
         while (lineCount < maxLinesCount)
         {
-            var (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + lineCount, logBuffer.StartLine + lineCount + dropCount);
+            var (success, lineMemory, wasDropped) = ReadLineMemory(reader, logBuffer.StartLine + lineCount, logBuffer.PrevBuffersLinesSum + lineCount + dropCount);
             if (!success)
             {
                 break;
@@ -1551,7 +1555,8 @@ public partial class LogfileReader : ILogfileReader, IMultiFileNavigation, ILogf
             _logger.Warn(CultureInfo.InvariantCulture, "LineCount in buffer differs after re-reading. old={0}, new={1}", maxLinesCount, logBuffer.LineCount);
         }
 
-        if (dropCount - logBuffer.PrevBuffersDroppedLinesSum != logBuffer.DroppedLinesCount)
+        // Dropped lines after the last line of the buffer are not read again.
+        if (dropCount - logBuffer.PrevBuffersDroppedLinesSum > logBuffer.DroppedLinesCount)
         {
             _logger.Warn(CultureInfo.InvariantCulture, "DroppedLinesCount in buffer differs after re-reading. old={0}, new={1}", logBuffer.DroppedLinesCount, dropCount);
             logBuffer.DroppedLinesCount = dropCount - logBuffer.PrevBuffersDroppedLinesSum;

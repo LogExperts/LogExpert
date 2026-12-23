@@ -449,12 +449,36 @@ Main interface for columnizer plugins.
 A columnizer that hides or changes lines in `PreProcessLine` can override
 `IsReloadRequired`. Return `true` when the settings have changed since the
 instance got its first line and the lines have to be read again. LogExpert asks
-after the settings were changed and `LoadConfig()` was called, and then loads the
-file again with a new instance. `PreProcessLine` can be called again for a line
+after the settings of the instance were changed, for example with `LoadConfig()`, and
+then loads the file again with a new instance. `PreProcessLine` can be called again for a line
 that is not in memory any more, so do not reset the value there.
 
 The member has a default implementation that returns `false`. Existing plugins do
 not need to be changed or recompiled.
+
+#### Settings of a single file (`IColumnizerFileSettingsMemory`)
+
+By default the settings of a columnizer are the same for all files: `Configure()`
+saves them in the configuration directory, and `LoadConfig()` loads them for every
+file. Implement `ColumnizerLib.IColumnizerFileSettingsMemory` as well if they
+depend on the file, like those of the CSV Columnizer.
+
+- `string GetFileSettings()` returns all settings of the instance as text, for
+  example JSON. LogExpert saves it in the session file (`.lxp`) of the log file.
+- `void SetFileSettings(string settings, bool areFromAnotherFile)` replaces the
+  settings with that text. It must not throw if the text is damaged, but keep the
+  current settings. `areFromAnotherFile` is `true` when the user applies the
+  settings of one file to all open files. Keep the settings then that only make
+  sense for a single file.
+
+`Configure()` then changes the active file only, and it must change the settings of
+the instance itself: LogExpert reads them with `GetFileSettings()` and does not call
+`LoadConfig()` afterwards. What `Configure()` saves in the configuration directory is
+used for files without settings of their own. Do not save a setting there that only
+makes sense for a single file.
+
+See [the interface](../ColumnizerLib/IColumnizerFileSettingsMemory.cs) and
+[the CSV Columnizer](../CsvColumnizer/CsvColumnizer.cs).
 
 #### Optional marker snapshots (`IColumnizerSnapshotMemory`)
 
@@ -471,9 +495,15 @@ calls `CreateSnapshot()` on the UI thread, so keep it quick and perform no file
 I/O. It parses using the snapshot on a worker thread and does not call
 `Selected()` on that snapshot.
 
+A filter tab also starts with a snapshot, if the columnizer implements
+`IPreProcessColumnizerMemory`. The lines of the tab were pre-processed in the
+original file, and `PreProcessLine()` is not called for them again. The snapshot must
+therefore keep what the original instance has read there, such as the column names in
+the first line. LogExpert calls `Selected()` on this snapshot.
+
 Without this capability, the Marker Bar constructs a fresh instance using the
-plugin's public parameterless constructor, calls optional `LoadConfig()` and
-`Selected()` on the worker, and applies the current time offset when supported.
+plugin's public parameterless constructor, calls optional `LoadConfig()`,
+`SetFileSettings()` and `Selected()` on the worker, and applies the current time offset when supported.
 Runtime state that cannot be reconstructed this way requires the optional
 snapshot capability.
 

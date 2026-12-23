@@ -15,12 +15,6 @@ public class CsvColumnizerConfig
 
     public string DelimiterChar { get; set; }
 
-    /// <summary>
-    /// The delimiter the user has set in the settings window. It is used for every file whose first line contains it,
-    /// all others get the detected one. Empty if the delimiter is always detected.
-    /// </summary>
-    public string ChosenDelimiter { get; set; }
-
     public char EscapeChar { get; set; }
 
     public bool HasFieldNames { get; set; }
@@ -66,7 +60,8 @@ public class CsvColumnizerConfig
             Escape = EscapeChar,
             Quote = QuoteChar,
             Comment = CommentChar,
-            HasHeaderRecord = HasFieldNames
+            HasHeaderRecord = HasFieldNames,
+            Mode = QuoteChar == '\0' ? CsvHelper.CsvMode.NoEscape : CsvHelper.CsvMode.RFC4180 // without a quote character, '"' is text
         };
     }
 
