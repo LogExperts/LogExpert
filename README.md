@@ -32,7 +32,7 @@ Summary of (most) features:
 * get the Nuget package [Link](https://www.nuget.org/packages/logexpert)
   ```dotnet add package logexpert --version 1.30.0```
 * the ColumnizerLib can also be downloaded via nuget [Link](https://www.nuget.org/packages/ColumnizerLib)
-  ```dotnet add package ColumnizerLib --version 1.21.0```
+  ```dotnet add package ColumnizerLib```
 
 Requirements
 

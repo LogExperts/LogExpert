@@ -38,7 +38,7 @@ Summary of (most) features:
     <copyright>Original work Copyright (c) 2011 Hagen Raab, Modified work Copyright (c) 2017 Zarunbal</copyright>
     <tags>LogExpert windows tail logging viewer troubleshooting</tags>
 	<dependencies>
-		<dependency id="dotnet-desktopruntime" version="[8.0,)" />
+		<dependency id="dotnet-##dotnetversion##-desktopruntime" version="##dotnetversion##.0" />
 	</dependencies>
   </metadata>
   <files>
