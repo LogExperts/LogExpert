@@ -313,15 +313,23 @@ internal static class Program
     // Returns null if another instance is running in this session.
     internal static Mutex? CreateInstanceMutex (int sessionId)
     {
-        // Versions up to 1.50 use "LogExpertInstanceMutex" and listen on another pipe.
-        Mutex mutex = new(false, $"Local\\LogExpertSessionMutex{sessionId}", out var isFirstInstance);
-        if (isFirstInstance)
+        try
         {
-            return mutex;
+            // Versions up to 1.50 use "LogExpertInstanceMutex" and listen on another pipe.
+            Mutex mutex = new(false, $"Local\\LogExpertSessionMutex{sessionId}", out var isFirstInstance);
+            if (isFirstInstance)
+            {
+                return mutex;
+            }
+
+            // An open handle would keep the mutex alive after the first instance has closed.
+            mutex.Close();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _logger.Warn("The first instance has higher rights, it probably runs as administrator.");
         }
 
-        // An open handle would keep the mutex alive after the first instance has closed.
-        mutex.Close();
         return null;
     }
 

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 using LogExpert.Classes;
 using LogExpert.Core.Classes.IPC;
@@ -68,6 +70,17 @@ internal sealed class InstancePipeTests
         var command = Program.SerializeCommandIntoNonFormattedJSON(["application.log"], true);
 
         Assert.That(() => Program.SendCommandToServer(_firstSession, command, 100), Throws.TypeOf<TimeoutException>());
+    }
+
+    [Test]
+    public void CreateInstanceMutex_FirstInstanceRunsAsAdministrator_IsNotTheFirstInstance ()
+    {
+        using var administrator = Program.CreateInstanceMutex(_firstSession)!;
+        MutexSecurity readOnly = new();
+        readOnly.AddAccessRule(new MutexAccessRule(WindowsIdentity.GetCurrent().User!, MutexRights.Synchronize, AccessControlType.Allow));
+        administrator.SetAccessControl(readOnly);
+
+        Assert.That(Program.CreateInstanceMutex(_firstSession), Is.Null);
     }
 
     private static Task StartServer (int sessionId, BlockingCollection<string> receivedFiles, CancellationToken token)
