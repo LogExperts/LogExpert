@@ -184,24 +184,130 @@ public class CSVColumnizerTest
     // The chosen delimiter doesn't occur, so the one of the file is used.
     [TestCase("a;b;c", ",", "a|b|c")]
     [Apartment(ApartmentState.STA)]
-    public void Configure_ChosenDelimiter_IsKeptForEveryFileThatContainsIt (string firstLine, string chosen, string expectedColumns)
+    public void Configure_ChosenDelimiter_IsKeptWhileTheFileContainsIt (string firstLine, string chosen, string expectedColumns)
     {
         var directory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"LogExpertCsvTests_{Guid.NewGuid():N}")).FullName;
         try
         {
-            Configure(new CsvColumnizer.CsvColumnizer(), directory, "x;y;z", dialog => dialog.Controls.Find("delimiterTextBox", true).Single().Text = chosen);
+            CsvColumnizer.CsvColumnizer configured = new();
+            Configure(configured, directory, "x;y;z", dialog => dialog.Controls.Find("delimiterTextBox", true).Single().Text = chosen);
 
-            var columnizer = new CsvColumnizer.CsvColumnizer();
-            columnizer.LoadConfig(directory);
-            _ = columnizer.PreProcessLine(firstLine.AsMemory(), 0, 0);
-            columnizer.Selected(Mock.Of<ILogLineMemoryColumnizerCallback>());
+            CsvColumnizer.CsvColumnizer reopened = new();
+            reopened.LoadConfig(directory);
+            reopened.SetFileSettings(configured.GetFileSettings(), areFromAnotherFile: false);
+            Assert.That(ReadColumns(reopened, firstLine), Is.EqualTo(expectedColumns.Split('|')));
 
-            Assert.That(columnizer.GetColumnNames(), Is.EqualTo(expectedColumns.Split('|')));
+            configured.SetFileSettings(new CsvColumnizer.CsvColumnizer().GetFileSettings(), areFromAnotherFile: true);
+            Assert.That(ReadColumns(configured, firstLine), Is.EqualTo(expectedColumns.Split('|')), "settings of another file");
         }
         finally
         {
             Directory.Delete(directory, true);
         }
+    }
+
+    [Test]
+    [Apartment(ApartmentState.STA)]
+    public void Configure_SavesAllButTheDelimiter_ForOtherFiles ()
+    {
+        var directory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"LogExpertCsvTests_{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            Configure(new CsvColumnizer.CsvColumnizer(), directory, "a;b;c,d", dialog =>
+            {
+                dialog.Controls.Find("delimiterTextBox", true).Single().Text = ",";
+                ((CheckBox)dialog.Controls.Find("checkBoxFieldNames", true).Single()).Checked = false;
+            });
+
+            CsvColumnizer.CsvColumnizer other = new();
+            other.LoadConfig(directory);
+
+            Assert.That(ReadColumns(other, "a;b;c,d"), Is.EqualTo(["Column 1", "Column 2", "Column 3"]));
+
+            // Without a first line there is no delimiter to detect.
+            CsvColumnizer.CsvColumnizer empty = new();
+            empty.LoadConfig(directory);
+            _ = ReadColumns(empty, "");
+            Assert.That(empty.SplitLine(null, new CsvLogLine("a;b;c,d", 1)).ColumnValues, Has.Length.EqualTo(3));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    // Empty after a crash while it was saved, or with the delimiter that older versions have saved.
+    [TestCase("")]
+    [TestCase("null")]
+    [TestCase("{\"CommentChar\":\"#\",\"DelimiterChar\":\",\",\"EscapeChar\":\"\\\"\",\"HasFieldNames\":true,\"MinColumns\":0,\"QuoteChar\":\"\\\"\"}")]
+    public void LoadConfig_WithoutUsableDelimiter_UsesTheDefaultOne (string config)
+    {
+        var directory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"LogExpertCsvTests_{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            File.WriteAllText(Path.Join(directory, "csvcolumnizer.json"), config);
+            CsvColumnizer.CsvColumnizer columnizer = new();
+
+            columnizer.LoadConfig(directory);
+
+            Assert.That(columnizer.GetFileSettings(), Does.Contain("\"DelimiterChar\":\";\"").And.Contain("\"HasFieldNames\":true"));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Test]
+    public void FileSettings_ContainEverySetting ()
+    {
+        CsvColumnizer.CsvColumnizer columnizer = new();
+        CsvColumnizerConfig config = new()
+        {
+            CommentChar = '%',
+            DelimiterChar = "|",
+            EscapeChar = '\\',
+            HasFieldNames = false,
+            MinColumns = 3,
+            QuoteChar = '\'',
+            VersionBuild = 7
+        };
+        config.ConfigureReaderConfiguration();
+        SetPrivateField(columnizer, "_config", config);
+
+        CsvColumnizer.CsvColumnizer restored = new();
+        restored.SetFileSettings(columnizer.GetFileSettings(), areFromAnotherFile: false);
+
+        var restoredConfig = (CsvColumnizerConfig)typeof(CsvColumnizer.CsvColumnizer).GetField("_config", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(restored)!;
+        foreach (var property in typeof(CsvColumnizerConfig).GetProperties().Where(property => property.Name != nameof(CsvColumnizerConfig.ReaderConfiguration)))
+        {
+            Assert.That(property.GetValue(restoredConfig), Is.EqualTo(property.GetValue(config)), property.Name);
+        }
+
+        Assert.That(restoredConfig.ReaderConfiguration.Quote, Is.EqualTo('\''));
+        Assert.That(restoredConfig.ReaderConfiguration.HasHeaderRecord, Is.False);
+    }
+
+    [TestCase("")]
+    [TestCase("{}")]
+    [TestCase("null")]
+    [TestCase("{\"Config\":{\"MinColumns\":\"many\"}}")]
+    [TestCase("not JSON")]
+    public void SetFileSettings_DamagedText_KeepsTheCurrentSettings (string settings)
+    {
+        var columnizer = CreateColumnizerWithoutFieldNames();
+        var current = columnizer.GetFileSettings();
+
+        columnizer.SetFileSettings(settings, areFromAnotherFile: false);
+
+        Assert.That(columnizer.GetFileSettings(), Is.EqualTo(current));
+    }
+
+    private static string[] ReadColumns (CsvColumnizer.CsvColumnizer columnizer, string firstLine)
+    {
+        _ = columnizer.PreProcessLine(firstLine.AsMemory(), 0, 0);
+        columnizer.Selected(Mock.Of<ILogLineMemoryColumnizerCallback>(callback => callback.GetLogLineMemory(0) == new CsvLogLine(firstLine, 0)));
+        return columnizer.GetColumnNames();
     }
 
     [TestCase(3, "a|b|c")]

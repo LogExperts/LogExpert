@@ -17,7 +17,7 @@ namespace CsvColumnizer;
 /// The IPreProcessColumnizer is implemented to read field names from the very first line of the file. Then
 /// the line is dropped. So it's not seen by LogExpert. The field names will be used as column names.
 /// </summary>
-public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IColumnizerConfiguratorMemory, IPreProcessColumnizerMemory, IColumnizerPriorityMemory, IColumnizerSnapshotMemory
+public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IColumnizerConfiguratorMemory, IPreProcessColumnizerMemory, IColumnizerPriorityMemory, IColumnizerSnapshotMemory, IColumnizerFileSettingsMemory
 {
     #region Fields
 
@@ -26,13 +26,16 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
     private readonly IList<CsvColumn> _columnList = [];
     private CsvColumnizerConfig _config = CreateDefaultConfig();
 
+    // Set by the user in the settings window, for this file only. Used if the first line contains it, otherwise the delimiter is detected.
+    private string? _chosenDelimiter;
+
     private ILogLineMemory _firstLine;
 
     // if CSV is detected to be 'invalid' the columnizer will behave like a default columnizer
     private bool _isValidCsv;
 
     // The settings that decide which lines are hidden, as they were when this instance got its first line.
-    private (bool HasFieldNames, char CommentChar, int MinColumns, string ChosenDelimiter)? _loadedLineSettings;
+    private (bool HasFieldNames, char CommentChar, int MinColumns, string? ChosenDelimiter)? _loadedLineSettings;
 
     #endregion
 
@@ -249,22 +252,10 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
 
     public ILogLineMemoryColumnizer CreateSnapshot ()
     {
-        CsvColumnizerConfig config = new()
-        {
-            CommentChar = _config.CommentChar,
-            DelimiterChar = _config.DelimiterChar,
-            ChosenDelimiter = _config.ChosenDelimiter,
-            EscapeChar = _config.EscapeChar,
-            HasFieldNames = _config.HasFieldNames,
-            MinColumns = _config.MinColumns,
-            QuoteChar = _config.QuoteChar,
-            VersionBuild = _config.VersionBuild
-        };
-        config.ConfigureReaderConfiguration();
-
         CsvColumnizer clone = new()
         {
-            _config = config,
+            _config = CopyConfig(_config.DelimiterChar),
+            _chosenDelimiter = _chosenDelimiter,
             _isValidCsv = _isValidCsv,
             _firstLine = _firstLine == null ? null : new CsvLogLine(_firstLine.FullLine.ToString(), _firstLine.LineNumber)
         };
@@ -275,6 +266,22 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
         }
 
         return clone;
+    }
+
+    private CsvColumnizerConfig CopyConfig (string delimiter)
+    {
+        CsvColumnizerConfig config = new()
+        {
+            CommentChar = _config.CommentChar,
+            DelimiterChar = delimiter,
+            EscapeChar = _config.EscapeChar,
+            HasFieldNames = _config.HasFieldNames,
+            MinColumns = _config.MinColumns,
+            QuoteChar = _config.QuoteChar,
+            VersionBuild = _config.VersionBuild
+        };
+        config.ConfigureReaderConfiguration();
+        return config;
     }
 
     public void Configure (ILogLineMemoryColumnizerCallback callback, string configDir)
@@ -295,22 +302,29 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
         {
             if (_config.DelimiterChar != shownDelimiter)
             {
-                _config.ChosenDelimiter = _config.DelimiterChar;
+                _chosenDelimiter = _config.DelimiterChar;
             }
 
+            var defaultDelimiter = CreateDefaultConfig().DelimiterChar;
             _config.VersionBuild = Assembly.GetExecutingAssembly().GetName().Version.Build;
 
             using (StreamWriter sw = new(fileInfo.Create()))
             {
                 JsonSerializer serializer = new();
-                serializer.Serialize(sw, _config);
+                serializer.Serialize(sw, CopyConfig(defaultDelimiter)); // the delimiter is for this file only
+            }
+
+            // An empty delimiter means that it is detected.
+            if (string.IsNullOrEmpty(_config.DelimiterChar))
+            {
+                _config.DelimiterChar = defaultDelimiter;
             }
 
             _config.ConfigureReaderConfiguration();
 
-            // no re-detection here: keep the delimiter the user chose in the dialog
             if (callback != null)
             {
+                DetectDelimiterFromFile(callback);
                 BuildColumns(callback);
             }
         }
@@ -329,7 +343,8 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
             try
             {
                 // Assigned when it is complete, because a filter can be using this instance.
-                var config = JsonConvert.DeserializeObject<CsvColumnizerConfig>(File.ReadAllText(configPath));
+                var config = JsonConvert.DeserializeObject<CsvColumnizerConfig>(File.ReadAllText(configPath)) ?? CreateDefaultConfig(); // null if the file is empty
+                config.DelimiterChar = CreateDefaultConfig().DelimiterChar; // older versions have saved the one of a file
                 config.ConfigureReaderConfiguration();
                 _config = config;
             }
@@ -347,6 +362,36 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
                 _ = MessageBox.Show(string.Format(CultureInfo.InvariantCulture, Resources.CsvColumnizer_UI_Message_ErrorWhileDeserializing, ex.Message), Resources.CsvColumnizer_UI_Title_Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 _config = CreateDefaultConfig();
             }
+        }
+    }
+
+    public string GetFileSettings ()
+    {
+        return JsonConvert.SerializeObject(new FileSettings(_config, _chosenDelimiter));
+    }
+
+    public void SetFileSettings (string settings, bool areFromAnotherFile)
+    {
+        try
+        {
+            if (JsonConvert.DeserializeObject<FileSettings>(settings) is { Config: { } config } fileSettings)
+            {
+                if (areFromAnotherFile)
+                {
+                    config.DelimiterChar = _config.DelimiterChar;
+                }
+                else
+                {
+                    _chosenDelimiter = fileSettings.ChosenDelimiter;
+                }
+
+                config.ConfigureReaderConfiguration();
+                _config = config;
+            }
+        }
+        catch (JsonException)
+        {
+            // damaged session file: keep the current settings
         }
     }
 
@@ -379,9 +424,9 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
             return;
         }
 
-        if (!string.IsNullOrEmpty(_config.ChosenDelimiter) && lineContent.Span.Contains(_config.ChosenDelimiter, StringComparison.Ordinal))
+        if (!string.IsNullOrEmpty(_chosenDelimiter) && lineContent.Span.Contains(_chosenDelimiter, StringComparison.Ordinal))
         {
-            UseDelimiter(_config.ChosenDelimiter);
+            UseDelimiter(_chosenDelimiter);
             return;
         }
 
@@ -404,9 +449,9 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
         }
     }
 
-    private (bool HasFieldNames, char CommentChar, int MinColumns, string ChosenDelimiter) GetLineSettings ()
+    private (bool HasFieldNames, char CommentChar, int MinColumns, string? ChosenDelimiter) GetLineSettings ()
     {
-        return (_config.HasFieldNames, _config.CommentChar, _config.MinColumns, _config.ChosenDelimiter);
+        return (_config.HasFieldNames, _config.CommentChar, _config.MinColumns, _chosenDelimiter);
     }
 
     private void UseDelimiter (string delimiter)
@@ -476,4 +521,6 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
     }
 
     #endregion
+
+    private sealed record FileSettings (CsvColumnizerConfig? Config, string? ChosenDelimiter);
 }

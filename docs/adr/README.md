@@ -10,6 +10,7 @@ Format and numbering: `.claude/skills/grill-with-docs/ADR-FORMAT.md`. Take the n
 | [0004](0004-columnizer-mask-type-glob-default-legacy-regex.md) | Columnizer masks: Glob for new entries, Regex for existing ones |
 | [0005](0005-columnizer-selection-priority-enum.md) | Columnizer Selection Priority replaces the MaskPrio bool |
 | [0010](0010-stream-position-counts-raw-bytes.md) | The stream reader's position counts the raw bytes consumed |
+| [0011](0011-csv-settings-belong-to-the-file.md) | CSV settings belong to the file |
 
 ## History
 

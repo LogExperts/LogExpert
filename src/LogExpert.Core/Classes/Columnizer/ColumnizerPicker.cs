@@ -96,6 +96,33 @@ public static class ColumnizerPicker
     }
 
     /// <summary>
+    /// Creates a new instance like <see cref="CloneMemoryColumnizer"/>, but with the settings of the file that the
+    /// specified columnizer belongs to, if it has such settings.
+    /// </summary>
+    /// <param name="columnizer">The columnizer instance to clone. If null, the method returns null.</param>
+    /// <param name="directory">The directory path from which to load the settings that are the same for all files.</param>
+    public static ILogLineMemoryColumnizer CloneWithFileSettings (ILogLineMemoryColumnizer columnizer, string directory)
+    {
+        var clone = CloneMemoryColumnizer(columnizer, directory);
+        CopyFileSettings(columnizer, clone);
+        return clone;
+    }
+
+    /// <summary>
+    /// Copies the settings that belong to a file. Does nothing if the columnizers have different types or no such settings.
+    /// </summary>
+    /// <param name="source">The columnizer that has the settings. Can be null.</param>
+    /// <param name="target">The columnizer that gets them. Can be null.</param>
+    /// <param name="areFromAnotherFile">True if the columnizers belong to different files.</param>
+    public static void CopyFileSettings (ILogLineMemoryColumnizer source, ILogLineMemoryColumnizer target, bool areFromAnotherFile = false)
+    {
+        if (source is IColumnizerFileSettingsMemory from && target is IColumnizerFileSettingsMemory to && from != to && source.GetType() == target.GetType())
+        {
+            to.SetFileSettings(from.GetFileSettings(), areFromAnotherFile);
+        }
+    }
+
+    /// <summary>
     /// Creates an independent instance of a columnizer that <see cref="FindMemoryColumnizer"/> has returned.
     /// </summary>
     /// <remarks>Some columnizers detect their column layout while the best one is searched. Unlike

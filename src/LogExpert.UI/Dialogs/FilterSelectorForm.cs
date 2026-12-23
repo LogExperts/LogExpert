@@ -81,7 +81,9 @@ internal partial class FilterSelectorForm : Form //TODO: Can this be changed to 
 
     public bool ApplyToAll => applyToAllCheckBox.Checked;
 
-    public bool IsConfigPressed { get; private set; }
+    /// <summary>The columnizers whose settings window was open, even if it was cancelled.</summary>
+    public HashSet<ILogLineMemoryColumnizer> ConfiguredColumnizers { get; } = [];
+
     public IConfigManager ConfigManager { get; }
 
     #endregion
@@ -117,7 +119,7 @@ internal partial class FilterSelectorForm : Form //TODO: Can this be changed to 
         if (SelectedColumnizer is IColumnizerConfiguratorMemory configurator)
         {
             configurator.Configure(_callback, ConfigManager.ActiveConfigDir);
-            IsConfigPressed = true;
+            _ = ConfiguredColumnizers.Add(SelectedColumnizer);
         }
     }
 

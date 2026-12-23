@@ -100,7 +100,7 @@ bare "snapshot" when the distinction between **Marker Snapshot**,
   Session terminology).
 - **Session File** (`.lxp`) — JSON file saved beside (or in a central
   directory next to) a log file, restoring per-file state on reload:
-  columnizer name, bookmarks, filter pipes, highlight group, multi-file
+  columnizer name, **File Settings**, bookmarks, filter pipes, highlight group, multi-file
   state, follow-tail, encoding. Created automatically on save; one per log
   file. Composed by a Session via its `FileNames` list. The columnizer
   field of a Session File is one of several sources that can be selected
@@ -344,6 +344,12 @@ layer).
 - **Columnizer Snapshot** — An independent Columnizer with the active
   Columnizer's configuration and detected column layout, ready for Marker Bar
   discovery. Its parsing state is separate from the active Columnizer's.
+- **File Settings** (`IColumnizerFileSettingsMemory`) — The settings of a
+  Columnizer that belong to one log file and are saved in its **Session File**.
+  Only the CSV Columnizer has them. A file without saved File Settings uses the
+  last chosen settings from the configuration directory, which never contain the
+  delimiter. The settings of all other Columnizers are global.
+  See ADR 0011.
 - **Columnizer Mask Entry** (`ColumnizerMaskEntry`) — One user-configured
   row on the Settings → Columnizers tab. Pairs a **Mask**, a **Mask Type**,
   and a **Columnizer Name**. Stored in `Preferences.ColumnizerMaskList`.

@@ -8,6 +8,7 @@ using System.Text;
 using ColumnizerLib;
 
 using LogExpert.Core.Classes;
+using LogExpert.Core.Classes.Columnizer;
 using LogExpert.Core.Classes.FileDrop;
 using LogExpert.Core.Classes.Persister;
 using LogExpert.Core.Config;
@@ -1164,17 +1165,33 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         return text.Replace("&", "&&", StringComparison.Ordinal);
     }
 
-    private void ApplyColumnizerConfig (Type columnizerType)
+    // Every file has its own instance. The registered one provides the name in the toolbar list and the settings of new files.
+    private void ReloadRegisteredColumnizer (Type columnizerType)
     {
-        // Every file has its own instance. The registered one provides the name in the toolbar list.
         foreach (var columnizer in PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Where(columnizer => columnizer.GetType() == columnizerType))
         {
             (columnizer as IColumnizerConfiguratorMemory)?.LoadConfig(ConfigManager.ActiveConfigDir);
         }
+    }
 
-        foreach (var logWindow in _tabController.GetAllWindows().Where(logWindow => logWindow.CurrentColumnizer.GetType() == columnizerType))
+    private void ApplyColumnizerConfig (LogWindow.LogWindow configuredWindow, ILogLineMemoryColumnizer configured, bool isForAllFiles)
+    {
+        foreach (var logWindow in _tabController.GetAllWindows().Where(logWindow => logWindow.CurrentColumnizer.GetType() == configured.GetType()))
         {
-            (logWindow.CurrentColumnizer as IColumnizerConfiguratorMemory)?.LoadConfig(ConfigManager.ActiveConfigDir);
+            if (configured is not IColumnizerFileSettingsMemory)
+            {
+                (logWindow.CurrentColumnizer as IColumnizerConfiguratorMemory)?.LoadConfig(ConfigManager.ActiveConfigDir);
+            }
+            else if (logWindow == configuredWindow || isForAllFiles)
+            {
+                // The configured file can have a new instance too, if it was loaded again while the settings window was open.
+                ColumnizerPicker.CopyFileSettings(configured, logWindow.CurrentColumnizer, areFromAnotherFile: logWindow != configuredWindow);
+            }
+            else
+            {
+                continue;
+            }
+
             logWindow.ColumnizerConfigChanged();
         }
     }
@@ -1969,25 +1986,44 @@ internal partial class LogTabWindow : Form, ILogTabWindow
             return;
         }
 
-        CurrentLogWindow.ColumnizerCallbackObject.LineNum = CurrentLogWindow.CurrentLineNum;
-        FilterSelectorForm form = new(PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers, CurrentLogWindow.CurrentColumnizer, CurrentLogWindow.ColumnizerCallbackObject, ConfigManager)
+        var activeWindow = CurrentLogWindow; // another one can become active while the dialog is open
+        activeWindow.ColumnizerCallbackObject.LineNum = activeWindow.CurrentLineNum;
+        FilterSelectorForm form = new([.. PluginRegistry.PluginRegistry.Instance.RegisteredColumnizers.Select(activeWindow.WithFileSettings)], activeWindow.CurrentColumnizer, activeWindow.ColumnizerCallbackObject, ConfigManager)
         {
             Owner = this,
             TopMost = TopMost
         };
         var res = form.ShowDialog();
 
+        // What the settings windows have saved is for new files, even if the dialog is cancelled.
+        foreach (var configured in form.ConfiguredColumnizers)
+        {
+            ReloadRegisteredColumnizer(configured.GetType());
+        }
+
         if (res == DialogResult.OK)
         {
-            if (form.IsConfigPressed)
+            var selected = form.SelectedColumnizer;
+            var isConfigured = form.ConfiguredColumnizers.Contains(selected);
+            if (isConfigured)
             {
-                ApplyColumnizerConfig(form.SelectedColumnizer.GetType());
+                ApplyColumnizerConfig(activeWindow, selected, form.ApplyToAll);
             }
 
-            IReadOnlyList<LogWindow.LogWindow> logWindows = form.ApplyToAll ? _tabController.GetAllWindows() : [CurrentLogWindow];
-            foreach (var logWindow in logWindows)
+            IReadOnlyList<LogWindow.LogWindow> logWindows = form.ApplyToAll ? _tabController.GetAllWindows() : [activeWindow];
+            foreach (var logWindow in logWindows.Where(logWindow => logWindow.CurrentColumnizer.GetType() != selected.GetType()))
             {
-                ChangeColumnizer(logWindow, form.SelectedColumnizer);
+                var columnizer = selected;
+                if (logWindow != activeWindow)
+                {
+                    columnizer = logWindow.WithFileSettings(selected);
+                    if (isConfigured)
+                    {
+                        ColumnizerPicker.CopyFileSettings(selected, columnizer, areFromAnotherFile: true);
+                    }
+                }
+
+                ChangeColumnizer(logWindow, columnizer);
             }
         }
     }
@@ -2024,9 +2060,12 @@ internal partial class LogTabWindow : Form, ILogTabWindow
     {
         if (toolStripDropDownButtonColumnizer.Enabled && CurrentLogWindow.CurrentColumnizer is IColumnizerConfiguratorMemory configurator)
         {
-            CurrentLogWindow.ColumnizerCallbackObject.LineNum = CurrentLogWindow.CurrentLineNum;
-            configurator.Configure(CurrentLogWindow.ColumnizerCallbackObject, ConfigManager.ActiveConfigDir);
-            ApplyColumnizerConfig(configurator.GetType());
+            var logWindow = CurrentLogWindow; // another one can become active while the settings window is open
+            var columnizer = logWindow.CurrentColumnizer;
+            logWindow.ColumnizerCallbackObject.LineNum = logWindow.CurrentLineNum;
+            configurator.Configure(logWindow.ColumnizerCallbackObject, ConfigManager.ActiveConfigDir);
+            ReloadRegisteredColumnizer(columnizer.GetType());
+            ApplyColumnizerConfig(logWindow, columnizer, isForAllFiles: false);
         }
     }
 
@@ -2035,7 +2074,7 @@ internal partial class LogTabWindow : Form, ILogTabWindow
         // The button can be locked while its list is open, for example by a reload.
         if (toolStripDropDownButtonColumnizer.Enabled && sender is ToolStripItem { Tag: ILogLineMemoryColumnizer columnizer })
         {
-            ChangeColumnizer(CurrentLogWindow, columnizer);
+            ChangeColumnizer(CurrentLogWindow, CurrentLogWindow.WithFileSettings(columnizer));
         }
     }
 

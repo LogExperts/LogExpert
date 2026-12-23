@@ -173,6 +173,10 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     /// applied by the two apply phases (<see cref="LoadPersistenceOptions"/> pre-load,
     /// <see cref="LoadPersistenceData"/> post-load).</summary>
     private SessionSnapshot _sessionSnapshot;
+
+    // Has the settings of this file, see IColumnizerFileSettingsMemory. It is the last columnizer in use that has such
+    // settings, or the one from the Session File. Every new instance gets them from here.
+    private ILogLineMemoryColumnizer _fileSettingsColumnizer;
     private bool _shouldCallTimeSync;
     /// <summary>Window-lifetime cancellation: per-job token sources link to it, so closing the
     /// window cancels every running job. Live jobs are also registered in the cancel-handler
@@ -395,6 +399,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             {
                 field = value;
                 _logger.Debug($"Setting columnizer {field.GetName()}");
+            }
+
+            if (value is IColumnizerFileSettingsMemory)
+            {
+                _fileSettingsColumnizer = value;
             }
         }
     }
@@ -2980,6 +2989,16 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
     }
 
+    private void ReadSessionFile (string fileName)
+    {
+        _sessionSnapshot = ReadSessionSnapshot(fileName);
+        if (_fileSettingsColumnizer == null && _sessionSnapshot is { ColumnizerSettings: not null, Columnizer: IColumnizerFileSettingsMemory saved })
+        {
+            saved.SetFileSettings(_sessionSnapshot.ColumnizerSettings, areFromAnotherFile: false);
+            _fileSettingsColumnizer = _sessionSnapshot.Columnizer;
+        }
+    }
+
     /// <summary>
     /// The pre-load apply phase of the Session Snapshot: options that must be in place before
     /// the file content loads (encoding, multi-file, columnizer-by-name, tab name, highlight
@@ -2995,7 +3014,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             return (bool)Invoke(new BoolReturnDelegate(LoadPersistenceOptions));
         }
 
-        _sessionSnapshot = ReadSessionSnapshot(FileName);
+        ReadSessionFile(FileName);
 
         if (!Preferences.SaveSessions && ForcedPersistenceFileName == null)
         {
@@ -3366,6 +3385,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 }
             }
 
+            ColumnizerPicker.CopyFileSettings(_fileSettingsColumnizer, columnizer);
             _ = Invoke(new SetColumnizerFx(SetColumnizer), columnizer);
         }
 
@@ -5513,6 +5533,11 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 preProcessColumnizer = CurrentColumnizer;
             }
 
+            if (snapshot?.ColumnizerSettings != null)
+            {
+                preProcessColumnizer = CreateSavedColumnizer(snapshot) ?? preProcessColumnizer;
+            }
+
             var newWin = _logWindowCoordinator.AddFilterTab(pipe, title, preProcessColumnizer);
             newWin.FilterPipe = pipe;
             pipe.ResultWindow = newWin;
@@ -5559,7 +5584,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     private static void FilterRestore (LogWindow newWin, SessionSnapshot snapshot)
     {
         newWin.WaitForLoadingFinished();
-        var columnizer = ColumnizerPicker.FindMemoryColumnizerByName(snapshot.Columnizer.GetName(), newWin._pluginRegistry.RegisteredColumnizers);
+        var columnizer = newWin.CreateSavedColumnizer(snapshot);
 
         if (columnizer != null)
         {
@@ -6309,7 +6334,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         // A direct multi-file load (new multi tab, multi-file reload) never runs the LoadFile
         // flow, so the window open's single Session File read happens here. LoadFile's own
         // multi-file branch calls StartMultiFileReader directly — its read already happened.
-        _sessionSnapshot = ReadSessionSnapshot(fileNames[^1]);
+        ReadSessionFile(fileNames[^1]);
 
         StartMultiFileReader(fileNames, encodingOptions);
     }
@@ -6454,6 +6479,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             FileName = FileName,
             TabName = Text,
             Columnizer = CurrentColumnizer,
+            ColumnizerSettings = (CurrentColumnizer as IColumnizerFileSettingsMemory)?.GetFileSettings(),
             LineCount = _logFileReader != null ? _logFileReader.LineCount : 0
         };
 
@@ -6579,11 +6605,14 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             // The instance in use holds what it read while the file loaded, such as the CSV column names.
             _forcedColumnizer = CurrentColumnizer;
         }
+        else if (found == columnizer)
+        {
+            _forcedColumnizer = ColumnizerPicker.CloneWithFileSettings(found, ConfigManager.ActiveConfigDir);
+        }
         else
         {
-            _forcedColumnizer = found == columnizer
-                ? ColumnizerPicker.CloneMemoryColumnizer(found, ConfigManager.ActiveConfigDir)
-                : ColumnizerPicker.CloneFoundMemoryColumnizer(found, ConfigManager.ActiveConfigDir);
+            _forcedColumnizer = ColumnizerPicker.CloneFoundMemoryColumnizer(found, ConfigManager.ActiveConfigDir);
+            ColumnizerPicker.CopyFileSettings(_fileSettingsColumnizer, _forcedColumnizer);
         }
 
         SetColumnizer(_forcedColumnizer);
@@ -6591,7 +6620,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public void ForceColumnizerForLoading (ILogLineMemoryColumnizer columnizer)
     {
-        _forcedColumnizerForLoading = ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
+        _forcedColumnizerForLoading = ColumnizerPicker.CloneWithFileSettings(columnizer, ConfigManager.ActiveConfigDir);
     }
 
     private void PreSelectColumnizer (ILogLineMemoryColumnizer columnizer)
@@ -6607,7 +6636,39 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             columnizer.SetTimeOffset(CurrentColumnizer.GetTimeOffset());
         }
 
+        ColumnizerPicker.CopyFileSettings(_fileSettingsColumnizer, columnizer);
         CurrentColumnizer = _forcedColumnizerForLoading = columnizer;
+    }
+
+    // Returns a new instance with the settings of this file, if the settings of the columnizer belong to a file.
+    // Any other columnizer is returned as it is.
+    internal ILogLineMemoryColumnizer WithFileSettings (ILogLineMemoryColumnizer columnizer)
+    {
+        if (columnizer is not IColumnizerFileSettingsMemory)
+        {
+            return columnizer;
+        }
+
+        var clone = ColumnizerPicker.CloneMemoryColumnizer(columnizer, ConfigManager.ActiveConfigDir);
+        ColumnizerPicker.CopyFileSettings(_fileSettingsColumnizer, clone);
+        return clone;
+    }
+
+    private ILogLineMemoryColumnizer CreateSavedColumnizer (SessionSnapshot snapshot)
+    {
+        if (snapshot.Columnizer == null)
+        {
+            return null;
+        }
+
+        var registered = ColumnizerPicker.FindMemoryColumnizerByName(snapshot.Columnizer.GetName(), _pluginRegistry.RegisteredColumnizers);
+        var columnizer = ColumnizerPicker.CloneMemoryColumnizer(registered, ConfigManager.ActiveConfigDir);
+        if (snapshot.ColumnizerSettings != null)
+        {
+            (columnizer as IColumnizerFileSettingsMemory)?.SetFileSettings(snapshot.ColumnizerSettings, areFromAnotherFile: false);
+        }
+
+        return columnizer;
     }
 
     public void PreSelectColumnizerByName (string columnizerName)

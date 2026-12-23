@@ -182,6 +182,7 @@ public class SessionFileComposerTests
             MultiFileNames = ["app.1.log", "app.2.log"],
             FilterParams = CreateFilterParams("ERROR"),
             Columnizer = new DefaultLogfileColumnizer(),
+            ColumnizerSettings = "{\"Delimiter\":\";\"}",
             FilterTabs = filterTabDepth > 0
                 ?
                 [
@@ -258,6 +259,7 @@ public class SessionFileComposerTests
             MultiFileNames = ["app.1.log", "app.2.log"],
             FilterParamsList = [CreateFilterParams("ERROR")],
             Columnizer = new DefaultLogfileColumnizer(),
+            ColumnizerSettings = "{\"Delimiter\":\";\"}",
             FilterTabDataList = filterTabDepth > 0
                 ?
                 [
