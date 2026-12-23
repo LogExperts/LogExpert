@@ -90,9 +90,9 @@ partial class Build : NukeBuild
 
     [Parameter("My variable", Name = "my_variable")] string MyVariable = null;
 
-    [Parameter("Nuget api key"), Secret] string NugetApiKey = null;
+    [Parameter("Nuget api key"), Secret] readonly string NugetApiKey = null;
 
-    [Parameter("Chocolatey api key"), Secret] string ChocolateyApiKey = null;
+    [Parameter("Chocolatey api key"), Secret] readonly string ChocolateyApiKey = null;
 
     [Parameter("GitHub Api key")] string GitHubApiKey = null;
 
