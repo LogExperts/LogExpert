@@ -263,6 +263,32 @@ public sealed class HiddenLinesWindowTests : IDisposable
     }
 
     [Test]
+    public void TimeSync_JoiningWindow_SelectsTheLineWithTheExactTime ()
+    {
+        string[] lines = ["2026-01-01 10:00:00.000 INFO", "2026-01-01 10:00:01.000 INFO", "2026-01-01 10:00:05.500 INFO"];
+        var otherFile = Path.Join(_directory, "other.log");
+        File.WriteAllLines(_fileName, lines);
+        File.WriteAllLines(otherFile, lines);
+        var log = Open();
+        _window!.LoadFiles([otherFile]);
+        PumpUntil(() => _window.CurrentLogWindow.FileName == otherFile);
+        var other = _window.CurrentLogWindow;
+        var loaded = Task.Run(other.WaitForLoadingFinished);
+        PumpUntil(() => loaded.IsCompleted);
+        foreach (var window in new[] { log, other })
+        {
+            window.ForceColumnizer(new TimestampColumnizer());
+            WaitForVisibility(window);
+        }
+
+        log.GotoLine(2);
+        other.GotoLine(0);
+        log.AddOtherWindowToTimesync(other);
+
+        Assert.That(other.CurrentLineNum, Is.EqualTo(2));
+    }
+
+    [Test]
     public void TimestampNavigation_InTheOriginWindow_RevealsTheHiddenLine ()
     {
         var log = OpenTimestamped();
