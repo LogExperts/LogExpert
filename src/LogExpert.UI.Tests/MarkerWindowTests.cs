@@ -390,7 +390,23 @@ public sealed class MarkerWindowTests : IDisposable
         WaitForMarker(bar, MarkerCategory.Highlights, 20, 100, true);
     }
 
+    // The offset is an int of milliseconds, which ends at about 24.8 days.
+    [TestCase("24.00:00:00", 24 * DAY)]
+    [TestCase("-24.00:00:00", -24 * DAY)]
+    [TestCase("30.00:00:00", 0)]
+    [TestCase("-30.00:00:00", 0)]
+    public void Timeshift_TooLong_ShiftsNothing (string shift, int offset)
+    {
+        var log = Open();
+        log.ForceColumnizer(new ClfColumnizer());
+
+        log.TimeshiftEnabled(true, shift);
+
+        Assert.That(log.CurrentColumnizer.GetTimeOffset(), Is.EqualTo(offset));
+    }
+
     [TestCase("12/Jan/2026:10:00:00 +0000", 2 * DAY)]
+    [TestCase("09/Feb/2026:10:00:00 +0000", DAY)] // 30 days are too long: the old shift stays
     public void EditedTimestamp_SetsTheShift (string timestamp, int offset)
     {
         File.WriteAllLines(_fileName, Enumerable.Repeat("127.0.0.1 - - [10/Jan/2026:10:00:00 +0000] \"GET / HTTP/1.1\" 200 1 \"-\" \"-\"", 100));

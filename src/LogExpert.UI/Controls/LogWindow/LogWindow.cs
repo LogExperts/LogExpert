@@ -8040,7 +8040,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                         }
 
                         var timeSpan = TimeSpan.Parse(text, CultureInfo.InvariantCulture);
-                        var diff = (int)(timeSpan.Ticks / TimeSpan.TicksPerMillisecond);
+                        var diff = checked((int)(timeSpan.Ticks / TimeSpan.TicksPerMillisecond));
                         CurrentColumnizer.SetTimeOffset(diff);
                     }
                     catch (Exception ex) when (ex is FormatException
