@@ -177,6 +177,13 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
     // Has the settings of this file, see IColumnizerFileSettingsMemory. It is the last columnizer in use that has such
     // settings, or the one from the Session File. Every new instance gets them from here.
     private ILogLineMemoryColumnizer _fileSettingsColumnizer;
+
+    // Only in a filter tab: a copy of the columnizer that has pre-processed its lines in the original file. It knows the
+    // first line of that file, such as the CSV field names. The lines must not be pre-processed again.
+    private ILogLineMemoryColumnizer _originColumnizer;
+
+    // During the first load of a multi-file tab: the columnizer is chosen after it.
+    private bool _isColumnizerPending;
     private bool _shouldCallTimeSync;
     /// <summary>Window-lifetime cancellation: per-job token sources link to it, so closing the
     /// window cancels every running job. Live jobs are also registered in the cancel-handler
@@ -3358,6 +3365,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         ShowBookmarkBubbles = Preferences.ShowBubbles;
         //if (this.forcedColumnizer == null)
         {
+            _isColumnizerPending = false;
             ILogLineMemoryColumnizer columnizer;
             if (_forcedColumnizerForLoading != null)
             {
@@ -3370,6 +3378,10 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                     var found = ColumnizerPicker.FindNewMemoryColumnizer(FileName, _logFileReader, _pluginRegistry.RegisteredColumnizers, ConfigManager.ActiveConfigDir);
                     columnizer = found.GetType() == columnizer.GetType() ? columnizer : found;
                 }
+            }
+            else if (IsOriginColumnizer(CurrentColumnizer))
+            {
+                columnizer = CurrentColumnizer; // a filter tab, loaded again because the original file has rolled over
             }
             else
             {
@@ -3804,7 +3816,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
         var oldColumnizer = CurrentColumnizer;
         var oldColumnizerIsXmlType = CurrentColumnizer is ILogLineMemoryXmlColumnizer;
-        var oldColumnizerIsPreProcess = CurrentColumnizer is IPreProcessColumnizerMemory;
+        var oldColumnizerIsPreProcess = GetPreProcessColumnizer() != null;
         var mustReload = false;
 
         // Check if the filtered columns disappeared, if so must refresh the UI
@@ -3849,9 +3861,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             CurrentColumnizer = columnizer;
             _freezeStateMap.Clear();
 
-            _ = _logFileReader?.PreProcessColumnizer = CurrentColumnizer is IPreProcessColumnizerMemory columnizer1
-                    ? columnizer1
-                    : null;
+            _ = _logFileReader?.PreProcessColumnizer = GetPreProcessColumnizer();
 
             // always reload when choosing XML columnizers
             if (_logFileReader != null && CurrentColumnizer is ILogLineMemoryXmlColumnizer)
@@ -3870,8 +3880,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
             // Reload when previous columnizer was PreProcess and current is not, and vice versa.
             // When the current columnizer is a preProcess columnizer, reload in every case.
-            if ((CurrentColumnizer is IPreProcessColumnizer) != oldColumnizerIsPreProcess ||
-                CurrentColumnizer is IPreProcessColumnizer)
+            if (oldColumnizerIsPreProcess || GetPreProcessColumnizer() != null)
             {
                 //forcedColumnizer = currentColumnizer; // prevent Columnizer selection on SetGuiAfterReload()
                 mustReload = true;
@@ -5533,13 +5542,21 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 preProcessColumnizer = CurrentColumnizer;
             }
 
+            // In a filter tab of a filter tab, the lines can have been pre-processed before.
+            var originColumnizer = CurrentColumnizer is IPreProcessColumnizerMemory
+                ? (CurrentColumnizer as IColumnizerSnapshotMemory)?.CreateSnapshot()
+                : _originColumnizer;
+
             if (snapshot?.ColumnizerSettings != null)
             {
                 preProcessColumnizer = CreateSavedColumnizer(snapshot) ?? preProcessColumnizer;
             }
 
             var newWin = _logWindowCoordinator.AddFilterTab(pipe, title, preProcessColumnizer);
+
+            // The new tab waits for the UI thread before it loads.
             newWin.FilterPipe = pipe;
+            newWin.SetOriginColumnizer(originColumnizer);
             pipe.ResultWindow = newWin;
             if (snapshot != null)
             {
@@ -6301,19 +6318,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
                 return;
             }
 
-            if (CurrentColumnizer is ILogLineMemoryXmlColumnizer xmlColumnizer)
-            {
-                _logFileReader.IsXmlMode = true;
-                _logFileReader.XmlLogConfig = xmlColumnizer.GetXmlLogConfiguration();
-            }
-
-            if (_forcedColumnizerForLoading != null)
-            {
-                CurrentColumnizer = _forcedColumnizerForLoading;
-            }
-
-            _logFileReader.PreProcessColumnizer = CurrentColumnizer is IPreProcessColumnizerMemory processColumnizer ? processColumnizer : null;
-
+            SetReaderColumnizer();
             RegisterLogFileReaderEvents();
             //_logger.Info($"Loading logfile: {fileName}");
 
@@ -6321,6 +6326,32 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             _isAutoPickPending = isUsingDefaultColumnizer && Preferences.AutoPick && !ChangesLoadedLines(CurrentColumnizer);
             _logFileReader.StartMonitoring();
         }
+    }
+
+    private void SetReaderColumnizer ()
+    {
+        if (_forcedColumnizerForLoading != null)
+        {
+            CurrentColumnizer = _forcedColumnizerForLoading;
+        }
+
+        if (CurrentColumnizer is ILogLineMemoryXmlColumnizer xmlColumnizer)
+        {
+            _logFileReader.IsXmlMode = true;
+            _logFileReader.XmlLogConfig = xmlColumnizer.GetXmlLogConfiguration();
+        }
+
+        _logFileReader.PreProcessColumnizer = GetPreProcessColumnizer();
+    }
+
+    private IPreProcessColumnizerMemory GetPreProcessColumnizer ()
+    {
+        return IsOriginColumnizer(CurrentColumnizer) ? null : CurrentColumnizer as IPreProcessColumnizerMemory;
+    }
+
+    private bool IsOriginColumnizer (ILogLineMemoryColumnizer columnizer)
+    {
+        return columnizer?.GetType() == _originColumnizer?.GetType();
     }
 
     // The lines it has loaded can look like another format, so the search for a columnizer must not see them.
@@ -6335,8 +6366,28 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         // flow, so the window open's single Session File read happens here. LoadFile's own
         // multi-file branch calls StartMultiFileReader directly — its read already happened.
         ReadSessionFile(fileNames[^1]);
+        if (_forcedColumnizerForLoading == null)
+        {
+            FileName = fileNames[^1];
+            PreSelectMultiFileColumnizer();
+        }
 
         StartMultiFileReader(fileNames, encodingOptions);
+    }
+
+    // Filter tabs are restored after the first load, so a columnizer that changes the lines must be chosen before it.
+    private void PreSelectMultiFileColumnizer ()
+    {
+        var found = FindColumnizer();
+        var columnizer = found != null
+            ? ColumnizerPicker.CloneMemoryColumnizer(found, ConfigManager.ActiveConfigDir)
+            : ColumnizerPicker.FindNewMemoryColumnizer(FileName, null, _pluginRegistry.RegisteredColumnizers, ConfigManager.ActiveConfigDir);
+
+        _isColumnizerPending = !ChangesLoadedLines(columnizer);
+        if (!_isColumnizerPending)
+        {
+            PreSelectColumnizer(columnizer);
+        }
     }
 
     private void StartMultiFileReader (string[] fileNames, EncodingOptions encodingOptions)
@@ -6359,6 +6410,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         _filterColumnCache = new ColumnCache();
 
         _logFileReader = new(fileNames, EncodingOptions, Preferences.BufferCount, Preferences.LinesPerBuffer, _multiFileOptions, _pluginRegistry, ConfigManager.Settings.Preferences.MaxLineLength, useExplicitFileList: true);
+        SetReaderColumnizer();
 
         RegisterLogFileReaderEvents();
         _logFileReader.StartMonitoring();
@@ -6441,6 +6493,12 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         {
             target.FilterParams = source.FilterParams;
             target.FilterTabs = source.FilterTabs;
+        }
+
+        if (_isColumnizerPending)
+        {
+            target.Columnizer = source.Columnizer;
+            target.ColumnizerSettings = source.ColumnizerSettings;
         }
     }
 
@@ -6607,7 +6665,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
         }
         else if (found == columnizer)
         {
-            _forcedColumnizer = ColumnizerPicker.CloneWithFileSettings(found, ConfigManager.ActiveConfigDir);
+            _forcedColumnizer = CloneWithFileSettings(found);
         }
         else
         {
@@ -6620,7 +6678,28 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public void ForceColumnizerForLoading (ILogLineMemoryColumnizer columnizer)
     {
-        _forcedColumnizerForLoading = ColumnizerPicker.CloneWithFileSettings(columnizer, ConfigManager.ActiveConfigDir);
+        _forcedColumnizerForLoading = CloneWithFileSettings(columnizer);
+    }
+
+    private void SetOriginColumnizer (ILogLineMemoryColumnizer columnizer)
+    {
+        _originColumnizer = columnizer;
+        if (_forcedColumnizerForLoading != null && IsOriginColumnizer(_forcedColumnizerForLoading))
+        {
+            _forcedColumnizerForLoading = CloneWithFileSettings(_forcedColumnizerForLoading); // now with the first line
+        }
+    }
+
+    private ILogLineMemoryColumnizer CloneWithFileSettings (ILogLineMemoryColumnizer columnizer)
+    {
+        if (!IsOriginColumnizer(columnizer))
+        {
+            return ColumnizerPicker.CloneWithFileSettings(columnizer, ConfigManager.ActiveConfigDir);
+        }
+
+        var clone = ((IColumnizerSnapshotMemory)_originColumnizer).CreateSnapshot();
+        ColumnizerPicker.CopyFileSettings(columnizer, clone);
+        return clone;
     }
 
     private void PreSelectColumnizer (ILogLineMemoryColumnizer columnizer)
@@ -6679,7 +6758,7 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
 
     public void ColumnizerConfigChanged ()
     {
-        if (CurrentColumnizer is IPreProcessColumnizerMemory { IsReloadRequired: true })
+        if (GetPreProcessColumnizer() is { IsReloadRequired: true })
         {
             PreSelectColumnizer(ColumnizerPicker.CloneMemoryColumnizer(CurrentColumnizer, ConfigManager.ActiveConfigDir));
             _forcedColumnizer = CurrentColumnizer;
@@ -6687,6 +6766,9 @@ internal partial class LogWindow : DockContent, ILogPaintContextUI, ILogView, IL
             return;
         }
 
+        // The instance is the same, but it splits the lines in another way.
+        _columnCache?.MarkPrefetchStale();
+        _filterColumnCache?.MarkPrefetchStale();
         SetColumnizerInternal(CurrentColumnizer);
     }
 

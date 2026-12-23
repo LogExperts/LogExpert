@@ -288,6 +288,19 @@ public class CSVColumnizerTest
         }
     }
 
+    // Such as a filter tab that has no hits yet.
+    [Test]
+    public void Snapshot_WithoutLines_KnowsTheColumnsOfTheOriginalFile ()
+    {
+        var columnizer = CreateColumnizerWithoutFieldNames();
+        _ = columnizer.PreProcessLine("a;b;c".AsMemory(), 0, 0);
+        var snapshot = columnizer.CreateSnapshot();
+
+        ((IInitColumnizerMemory)snapshot).Selected(Mock.Of<ILogLineMemoryColumnizerCallback>());
+
+        Assert.That(snapshot.GetColumnNames(), Is.EqualTo(["Column 1", "Column 2", "Column 3"]));
+    }
+
     [Test]
     public void FileSettings_ContainEverySetting ()
     {

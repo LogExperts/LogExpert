@@ -495,6 +495,12 @@ calls `CreateSnapshot()` on the UI thread, so keep it quick and perform no file
 I/O. It parses using the snapshot on a worker thread and does not call
 `Selected()` on that snapshot.
 
+A filter tab also starts with a snapshot, if the columnizer implements
+`IPreProcessColumnizerMemory`. The lines of the tab were pre-processed in the
+original file, and `PreProcessLine()` is not called for them again. The snapshot must
+therefore keep what the original instance has read there, such as the column names in
+the first line. LogExpert calls `Selected()` on this snapshot.
+
 Without this capability, the Marker Bar constructs a fresh instance using the
 plugin's public parameterless constructor, calls optional `LoadConfig()`,
 `SetFileSettings()` and `Selected()` on the worker, and applies the current time offset when supported.

@@ -544,12 +544,68 @@ public sealed class ColumnizerToolbarTests : IDisposable
         SetLastChosenCsvSettings(hasFieldNames: true);
 
         Reopen();
-        var files = (IFileOperationService)typeof(LogTabWindow).GetField("_fileOperationService", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_window)!;
-        var log = files.AddMultiFileTab([first, second])!;
-        PumpUntil(() => log.CurrentColumnizer is CsvColumnizer.CsvColumnizer && log.GatherSessionSnapshot().LineCount >= 40);
+        var log = OpenAsMultiFileTab(first, second);
+        PumpUntil(() => log.CurrentColumnizer is CsvColumnizer.CsvColumnizer);
         PumpUntilLoaded();
 
-        Assert.That(log.GatherSessionSnapshot().ColumnizerSettings, Does.Contain("\"HasFieldNames\":false"));
+        Assert.That(Columns(second), Is.EqualTo(new[] { NO_FIELD_NAMES }));
+        Assert.That(log.GatherSessionSnapshot().LineCount, Is.EqualTo(42));
+    }
+
+    [Test]
+    public void MultiFileTab_ShowsCsvColumns_AndHidesTheFieldNamesOfEveryFile ()
+    {
+        var first = CreateCsvFile("first.csv");
+        var second = CreateCsvFile("second.csv");
+        Open();
+        var log = OpenAsMultiFileTab(first, second);
+        PumpUntil(() => log.CurrentColumnizer is CsvColumnizer.CsvColumnizer);
+        PumpUntilLoaded();
+        Assert.That(Columns(second), Is.EqualTo(new[] { FIELD_NAMES }));
+        Assert.That(log.GatherSessionSnapshot().LineCount, Is.EqualTo(40));
+
+        ConfigureCsv(log, dialog => FieldNames(dialog).Checked = false);
+        Assert.That(Columns(second), Is.EqualTo(new[] { NO_FIELD_NAMES }));
+        Assert.That(log.GatherSessionSnapshot().LineCount, Is.EqualTo(42));
+    }
+
+    [Test]
+    public void MultiFileTab_ShowsLog4jXmlEvents ()
+    {
+        Register(new Log4jXmlColumnizer.Log4jXmlColumnizer());
+        string[] files = [Path.Join(_directory, "first.xml"), Path.Join(_directory, "second.xml")];
+        foreach (var file in files)
+        {
+            // Every event has three lines.
+            File.WriteAllLines(file, Enumerable.Range(0, 5).Select(i => $"<log4j:event logger=\"test\" timestamp=\"1000\" level=\"INFO\" thread=\"main\">\r\n<log4j:message>{i}</log4j:message>\r\n</log4j:event>"));
+        }
+
+        Open();
+        var log = OpenAsMultiFileTab(files);
+        PumpUntil(() => log.CurrentColumnizer is Log4jXmlColumnizer.Log4jXmlColumnizer);
+        PumpUntilLoaded();
+
+        Assert.That(log.GatherSessionSnapshot().LineCount, Is.EqualTo(10));
+    }
+
+    [Test]
+    public void MultiFileTab_ClosedDuringItsFirstLoad_KeepsTheSavedCsvSettings ()
+    {
+        SaveSessions();
+        var first = CreateCsvFile("first.csv", 300_000);
+        var second = CreateCsvFile("second.csv");
+        Open(second);
+        ConfigureCsv(WindowOf(second), dialog => FieldNames(dialog).Checked = false);
+        SetLastChosenCsvSettings(hasFieldNames: true);
+        Reopen();
+        var log = OpenAsMultiFileTab(first, second);
+        PumpUntil(() => log.IsLoading);
+
+        log.Close(true);
+
+        var session = JObject.Parse(File.ReadAllText(Directory.GetFiles(_directory, "second.csv*.lxp").Single()));
+        Assert.That(session["Columnizer"]!["DisplayName"]!.ToString(), Is.EqualTo(CSV_NAME));
+        Assert.That(session["ColumnizerSettings"]!.ToString(), Does.Contain("\"HasFieldNames\":false"));
     }
 
     [Test]
@@ -745,6 +801,242 @@ public sealed class ColumnizerToolbarTests : IDisposable
 
         Assert.That(Columns(file), Is.EqualTo(new[] { NO_FIELD_NAMES }));
         Assert.That(Windows().Single(window => window.FilterPipe != null).CurrentColumnizer.GetColumnNames(), Is.EqualTo(new[] { "Column 1", "Column 2" }));
+    }
+
+    [Test]
+    public void MultiFileTab_ClosedBeforeItsColumnizerIsChosen_KeepsTheSavedOne ()
+    {
+        SaveSessions();
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 300_000).Select(line => $"INFO line {line}"));
+        Open(_secondFile);
+        Pick(_timestampName);
+        Reopen();
+        _settings.ColumnizerHistoryList.Clear();
+        var log = OpenAsMultiFileTab(_firstFile, _secondFile);
+        PumpUntil(() => log.IsLoading);
+        Assert.That(log.CurrentColumnizer, Is.TypeOf<DefaultLogfileColumnizer>(), "the lines decide after the load");
+
+        log.Close(true);
+
+        var session = JObject.Parse(File.ReadAllText(Directory.GetFiles(_directory, "second.log*.lxp").Single()));
+        Assert.That(session["Columnizer"]!["DisplayName"]!.ToString(), Is.EqualTo(_timestampName));
+    }
+
+    // The real "Auto Columnizer" can't split lines, so it must be replaced before it is used.
+    [Test]
+    public void MultiFileTab_WithAMaskForTheAutoColumnizer_DoesNotLoadWithIt ()
+    {
+        _settings.Preferences.ColumnizerMaskList = [new ColumnizerMaskEntry { Mask = "*.log", ColumnizerName = AutoColumnizer.NAME }];
+        File.WriteAllLines(_firstFile, Enumerable.Range(0, 300_000).Select(line => $"INFO line {line}"));
+        Open();
+
+        var log = OpenAsMultiFileTab(_firstFile, _secondFile);
+        PumpUntil(() => log.IsLoading);
+        Assert.That(log.CurrentColumnizer.GetName(), Is.EqualTo(_defaultName));
+
+        PumpUntilLoaded();
+        Assert.That(log.CurrentColumnizer.GetName(), Is.Not.EqualTo(AutoColumnizer.NAME));
+    }
+
+    // Its first line is a hit and not the line with the field names.
+    [Test]
+    public void FilterTab_OfACsvFile_ShowsEveryHitAndTheFieldNames ()
+    {
+        SaveSessions();
+        var file = CreateCsvFile("first.csv");
+        Open(file);
+        var tab = FilterToTab(WindowOf(file), 20);
+        AssertShowsAllHits(tab, FIELD_NAMES);
+        Assert.That(tab.GetCellValue(3, 2).DisplayValue.ToString(), Is.EqualTo("3"), "'locate line' uses the row number");
+
+        tab.Reload();
+        PumpUntilLoaded();
+        AssertShowsAllHits(tab, FIELD_NAMES);
+
+        ConfigureCsv(tab, dialog => FieldNames(dialog).Checked = false);
+        AssertShowsAllHits(tab, NO_FIELD_NAMES);
+        ConfigureCsv(tab, dialog => numericUpDown(dialog).Value = 9);
+        AssertShowsAllHits(tab, "Text");
+        ConfigureCsv(tab, dialog =>
+        {
+            FieldNames(dialog).Checked = true;
+            numericUpDown(dialog).Value = 0;
+        });
+        AssertShowsAllHits(tab, FIELD_NAMES);
+
+        Pick(_defaultName);
+        PumpUntilLoaded();
+        Pick(CSV_NAME);
+        PumpUntilLoaded();
+        AssertShowsAllHits(tab, FIELD_NAMES);
+
+        Reopen(file);
+        PumpUntil(() => Windows().Any(window => window.FilterPipe != null));
+        PumpUntilLoaded();
+        AssertShowsAllHits(Windows().Single(window => window.FilterPipe != null), FIELD_NAMES);
+
+        static NumericUpDown numericUpDown (Form dialog) => (NumericUpDown)dialog.Controls.Find("numericUpDownMinColumns", true).Single();
+    }
+
+    private static void AssertShowsAllHits (LogWindow tab, string columns, int hits = 20)
+    {
+        Assert.That(string.Join('|', tab.CurrentColumnizer.GetColumnNames()), Is.EqualTo(columns));
+        Assert.That(tab.GatherSessionSnapshot().LineCount, Is.EqualTo(hits));
+    }
+
+    [Test]
+    public void FilterTab_KeepsTheCsvColumns_WhenItsFileRollsOver ()
+    {
+        var file = CreateCsvFile("first.csv");
+        Open(file);
+        var tab = FilterToTab(WindowOf(file), 20);
+
+        _ = CreateCsvFile("first.csv", 5);
+        PumpUntil(() => tab.GatherSessionSnapshot().LineCount == 5);
+        PumpUntilLoaded();
+
+        AssertShowsAllHits(tab, FIELD_NAMES, hits: 5);
+    }
+
+    [Test]
+    public void FilterTab_WithOneHit_ShowsItWithTheNewDelimiter ()
+    {
+        var file = CreateCsvFile("first.csv", 1);
+        Open(file);
+        var tab = FilterToTab(WindowOf(file), 1);
+        Assert.That(tab.GetCellValue(0, 2).DisplayValue.ToString(), Is.EqualTo("0"));
+
+        ConfigureCsv(tab, dialog => Delimiter(dialog).Text = ",");
+
+        Assert.That(tab.GetCellValue(0, 2).DisplayValue.ToString(), Is.EqualTo("0;1;2"));
+    }
+
+    // The lines come from the CSV file in the end, whatever the tab in between shows.
+    [Test]
+    public void FilterTab_OfAFilterTab_ShowsEveryHitAsCsv ()
+    {
+        var file = CreateCsvFile("first.csv");
+        Open(file);
+        var tab = FilterToTab(WindowOf(file), 20);
+        Pick(_defaultName);
+        PumpUntilLoaded();
+        var nested = FilterToTab(tab, 20);
+        Assert.That(nested.CurrentColumnizer, Is.TypeOf<DefaultLogfileColumnizer>());
+
+        Pick(CSV_NAME);
+        PumpUntilLoaded();
+
+        AssertShowsAllHits(nested, FIELD_NAMES);
+    }
+
+    [Test]
+    public void FilterTab_OfAMultiFileTab_ComesBackWithEveryHit ()
+    {
+        SaveSessions();
+        var first = CreateCsvFile("first.csv");
+        var second = CreateCsvFile("second.csv");
+        Open();
+        var log = OpenAsMultiFileTab(first, second);
+        PumpUntil(() => log.CurrentColumnizer is CsvColumnizer.CsvColumnizer);
+        PumpUntilLoaded();
+        AssertShowsAllHits(FilterToTab(log, 40), FIELD_NAMES, hits: 40);
+
+        Reopen();
+        _ = OpenAsMultiFileTab(first, second);
+        PumpUntil(() => Windows().Any(window => window.FilterPipe != null));
+        PumpUntilLoaded();
+
+        var tab = Windows().Single(window => window.FilterPipe != null);
+        AssertShowsAllHits(tab, FIELD_NAMES, hits: 40);
+    }
+
+    // A log with a CSV block. The first hit has the field names, not the first line of the file. A second load of the
+    // restored tab would set its options to the preferences.
+    [Test]
+    public void FilterTab_ShownAsCsv_OfAFileWithAnotherColumnizer_ComesBackWithItsOptions ()
+    {
+        SaveSessions();
+        _settings.Preferences.FilterTail = false;
+        var file = CreateCsvFile("first.txt");
+        File.WriteAllLines(file, ["Log started", .. File.ReadAllLines(file)]);
+        Open(file);
+        var tab = FilterToTab(WindowOf(file), 21);
+        Pick(CSV_NAME);
+        PumpUntilLoaded();
+        AssertShowsAllHits(tab, FIELD_NAMES);
+        FilterTail(tab).Checked = true;
+        _ = FilterToTab(tab, 20);
+
+        Reopen(file);
+        PumpUntil(() => Windows().Length == 3 && Windows().All(log => !log.IsLoading));
+        PumpUntilLoaded();
+
+        var restored = Windows().Single(window => window.FilterPipe?.OriginWindow == WindowOf(file));
+        AssertShowsAllHits(restored, FIELD_NAMES);
+        Assert.That(FilterTail(restored).Checked, Is.True);
+        AssertShowsAllHits(Windows().Single(window => window.FilterPipe?.OriginWindow == restored), FIELD_NAMES);
+
+        static CheckBox FilterTail (LogWindow log) => (CheckBox)log.Controls.Find("filterTailCheckBox", true).Single();
+    }
+
+    [Test]
+    public void CsvLinesAppendedToAFileWithOnlyFieldNames_AreShown ([Values] bool isMultiFile)
+    {
+        var file = CreateCsvFile("second.csv", 0);
+        if (isMultiFile)
+        {
+            Open();
+            _ = OpenAsMultiFileTab(CreateCsvFile("first.csv"), file);
+            PumpUntil(() => WindowOf(file).CurrentColumnizer is CsvColumnizer.CsvColumnizer);
+            PumpUntilLoaded();
+        }
+        else
+        {
+            Open(file);
+        }
+
+        var log = WindowOf(file);
+        var count = log.GatherSessionSnapshot().LineCount;
+        Assert.That(count, Is.EqualTo(isMultiFile ? 20 : 0));
+        for (var i = 1; i <= 3; i++)
+        {
+            File.AppendAllLines(file, [$"new {i};1;2,3"]);
+            PumpUntil(() => log.GatherSessionSnapshot().LineCount == count + i);
+        }
+
+        Assert.That(Columns(file), Is.EqualTo(new[] { FIELD_NAMES }));
+    }
+
+    [Test]
+    public void MultiFileTab_ShowsTheFirstLineOfAFileWithoutFieldNames ()
+    {
+        var first = CreateCsvFile("first.csv");
+        var second = Path.Join(_directory, "second.csv");
+        File.WriteAllLines(second, Enumerable.Range(0, 5).Select(i => $"{i}|more,1|2")); // another delimiter would be detected here
+        Open();
+        var log = OpenAsMultiFileTab(first, second);
+        PumpUntil(() => log.CurrentColumnizer is CsvColumnizer.CsvColumnizer);
+        PumpUntilLoaded();
+
+        AssertShowsAllHits(log, FIELD_NAMES, hits: 25);
+        Assert.That(log.GetCellValue(3, 2).DisplayValue.ToString(), Is.EqualTo("3"));
+    }
+
+    [Test]
+    public void ColumnizerPickedForADeletedFile_IsSaved ()
+    {
+        SaveSessions();
+        Open(_firstFile);
+        var isDead = false;
+        _window!.CurrentLogWindow.FileNotFound += (_, _) => isDead = true;
+        File.Delete(_firstFile);
+        PumpUntil(() => isDead);
+
+        Pick(_timestampName);
+        CloseWindow();
+
+        var session = JObject.Parse(File.ReadAllText(Directory.GetFiles(_directory, "*.lxp").Single()));
+        Assert.That(session["Columnizer"]!["DisplayName"]!.ToString(), Is.EqualTo(_timestampName));
     }
 
     // Without a message loop in between, the loaded file cannot restore its saved state before the second step.
@@ -1021,6 +1313,12 @@ public sealed class ColumnizerToolbarTests : IDisposable
         Open(fileNames);
     }
 
+    private LogWindow OpenAsMultiFileTab (params string[] fileNames)
+    {
+        var files = (IFileOperationService)typeof(LogTabWindow).GetField("_fileOperationService", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_window)!;
+        return files.AddMultiFileTab(fileNames)!;
+    }
+
     private void SaveSessions ()
     {
         _settings.Preferences.SaveSessions = true;
@@ -1130,7 +1428,7 @@ public sealed class ColumnizerToolbarTests : IDisposable
         SearchButton().PerformClick();
         PumpUntil(() => ((DataGridView)log.Controls.Find("filterGridView", true).Single()).RowCount == hits && SearchButton().Enabled);
         ((ToolStripMenuItem)typeof(LogWindow).GetField("filterToTabToolStripMenuItem", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(log)!).PerformClick();
-        PumpUntil(() => _window!.CurrentLogWindow is { FilterPipe: not null });
+        PumpUntil(() => _window!.CurrentLogWindow is { FilterPipe: not null } tab && tab != log);
         PumpUntilLoaded();
         return _window!.CurrentLogWindow;
     }

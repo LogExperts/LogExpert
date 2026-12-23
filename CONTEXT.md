@@ -343,7 +343,8 @@ layer).
   `PluginRegistry`.
 - **Columnizer Snapshot** — An independent Columnizer with the active
   Columnizer's configuration and detected column layout, ready for Marker Bar
-  discovery. Its parsing state is separate from the active Columnizer's.
+  discovery and for a filter tab, whose lines need not contain the first line
+  of the file. Its parsing state is separate from the active Columnizer's.
 - **File Settings** (`IColumnizerFileSettingsMemory`) — The settings of a
   Columnizer that belong to one log file and are saved in its **Session File**.
   Only the CSV Columnizer has them. A file without saved File Settings uses the

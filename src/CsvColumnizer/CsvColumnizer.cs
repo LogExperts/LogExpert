@@ -58,7 +58,13 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
 
     public ReadOnlyMemory<char> PreProcessLine (ReadOnlyMemory<char> logLine, int lineNum, int realLineNum)
     {
-        if (realLineNum == 0)
+        var isFirstLine = realLineNum == 0;
+        if (isFirstLine && lineNum > 0 && _firstLine != null)
+        {
+            // Another file in a multi-file tab. The first file decides, the others can repeat its field names.
+            isFirstLine = _isValidCsv && logLine.Span.SequenceEqual(_firstLine.FullLine.Span);
+        }
+        else if (isFirstLine)
         {
             _loadedLineSettings ??= GetLineSettings(); // the line is read again when it isn't in memory any more
 
@@ -68,17 +74,15 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
             // store for later field names and field count retrieval
             _firstLine = new CsvLogLine(logLine, 0);
 
-            if (_config != null && _config.MinColumns > 0 && CountFields(logLine.ToString()) < _config.MinColumns)
+            _isValidCsv = HasEnoughColumns(logLine);
+            if (!_isValidCsv)
             {
                 // on invalid CSV don't hide the first line from LogExpert, since the file will be displayed in plain mode
-                _isValidCsv = false;
                 return logLine;
             }
-
-            _isValidCsv = true;
         }
 
-        if (_config.HasFieldNames && realLineNum == 0)
+        if (_config.HasFieldNames && isFirstLine)
         {
             return null; // hide from LogExpert
         }
@@ -183,7 +187,19 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
         ArgumentNullException.ThrowIfNull(callback, nameof(callback));
 
         DetectDelimiterFromFile(callback);
+
+        // The lines of a filter tab were pre-processed in the original file, by the instance this one is a copy of.
+        if (_loadedLineSettings == null && _firstLine != null)
+        {
+            _isValidCsv = HasEnoughColumns(_firstLine.FullLine);
+        }
+
         BuildColumns(callback);
+    }
+
+    private bool HasEnoughColumns (ReadOnlyMemory<char> firstLine)
+    {
+        return _config.MinColumns <= 0 || CountFields(firstLine.ToString()) >= _config.MinColumns;
     }
 
     /// <summary>
@@ -206,7 +222,7 @@ public class CsvColumnizer : ILogLineMemoryColumnizer, IInitColumnizerMemory, IC
             _columnList.Clear();
             var line = _config.HasFieldNames
                 ? _firstLine ?? callback.GetLogLineMemory(0)
-                : callback.GetLogLineMemory(0);
+                : callback.GetLogLineMemory(0) ?? _firstLine;
 
             string[]? fields = null;
             if (line != null)

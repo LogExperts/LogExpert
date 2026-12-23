@@ -100,6 +100,12 @@ public class LogBuffer
 
     public int PrevBuffersDroppedLinesSum { get; set; }
 
+    /// <summary>
+    /// The number of lines in the previous buffers of the same file, without the dropped ones. Unlike
+    /// <see cref="StartLine"/>, it doesn't count the lines of other files in multi-file mode.
+    /// </summary>
+    public int PrevBuffersLinesSum { get; set; }
+
     internal int CharBlockCapacity => _charBlocks?.Sum(block => block.Length) ?? 0;
 
     #endregion
@@ -209,6 +215,7 @@ public class LogBuffer
         LineCount = 0;
         DroppedLinesCount = 0;
         PrevBuffersDroppedLinesSum = 0;
+        PrevBuffersLinesSum = 0;
         IsDisposed = false;
         _pinCount = 0;
         RentLineArray();

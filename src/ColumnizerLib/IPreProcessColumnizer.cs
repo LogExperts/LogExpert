@@ -36,7 +36,8 @@ public interface IPreProcessColumnizer
     /// <returns>The changed content or null to drop the line</returns>
     /// <remarks>
     /// <para>
-    /// The values of lineNum and realLineNum differ only if you drop lines (by returning null).
+    /// The values of lineNum and realLineNum differ if you drop lines (by returning null), and if several files are shown
+    /// as one: lineNum counts the lines of all files, realLineNum starts at 0 in every file.
     /// When you drop a line, this line is hidden completely from LogExpert's log buffers. No chance
     /// to bring it back later. When you drop a line, the lineNum will stay the same for the next
     /// method call (for the next line). But realLineNum will increase for every call.
@@ -58,4 +59,3 @@ public interface IPreProcessColumnizer
 
     #endregion
 }
-
