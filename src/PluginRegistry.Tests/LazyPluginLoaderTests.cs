@@ -57,38 +57,38 @@ public class LazyPluginLoaderTests
     }
 
     [Test]
-    public void GetInstance_WithNonExistentFile_ReturnsNull ()
+    public void GetInstances_WithNonExistentFile_ReturnsNone ()
     {
         // Arrange
         var nonExistentPath = Path.Join(Path.GetTempPath(), "NonExistent_" + Guid.NewGuid() + ".dll");
         var loader = new LazyPluginLoader<ILogLineMemoryColumnizer>(nonExistentPath, null);
 
         // Act
-        var instance = loader.GetInstance();
+        var instances = loader.GetInstances();
 
         // Assert
-        Assert.That(instance, Is.Null);
+        Assert.That(instances, Is.Empty);
         Assert.That(loader.IsLoaded, Is.True); // Marked as loaded even on failure
     }
 
     [Test]
-    public void GetInstance_CalledTwice_ReturnsSameInstance ()
+    public void GetInstances_CalledTwice_ReturnsSameInstances ()
     {
         // Arrange
         var nonExistentPath = Path.Join(Path.GetTempPath(), "NonExistent_" + Guid.NewGuid() + ".dll");
         var loader = new LazyPluginLoader<ILogLineMemoryColumnizer>(nonExistentPath, null);
 
         // Act
-        var instance1 = loader.GetInstance();
-        var instance2 = loader.GetInstance();
+        var instances1 = loader.GetInstances();
+        var instances2 = loader.GetInstances();
 
         // Assert
-        Assert.That(instance1, Is.SameAs(instance2));
+        Assert.That(instances1, Is.SameAs(instances2));
         Assert.That(loader.IsLoaded, Is.True);
     }
 
     [Test]
-    public void IsLoaded_BeforeGetInstance_ReturnsFalse ()
+    public void IsLoaded_BeforeGetInstances_ReturnsFalse ()
     {
         // Arrange
         var loader = new LazyPluginLoader<ILogLineMemoryColumnizer>("test.dll", null);
@@ -98,14 +98,14 @@ public class LazyPluginLoaderTests
     }
 
     [Test]
-    public void IsLoaded_AfterGetInstance_ReturnsTrue ()
+    public void IsLoaded_AfterGetInstances_ReturnsTrue ()
     {
         // Arrange
         var nonExistentPath = Path.Join(Path.GetTempPath(), "NonExistent_" + Guid.NewGuid() + ".dll");
         var loader = new LazyPluginLoader<ILogLineMemoryColumnizer>(nonExistentPath, null);
 
         // Act
-        _ = loader.GetInstance();
+        _ = loader.GetInstances();
 
         // Assert
         Assert.That(loader.IsLoaded, Is.True);

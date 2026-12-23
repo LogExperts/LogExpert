@@ -154,19 +154,21 @@ public class PluginRegistry : IPluginRegistry
 
                 foreach (var loader in _lazyColumnizers.ToList())
                 {
-                    var instance = loader.GetInstance();
-                    // Data duplication by type, not by reference: GetInstance() returns a freshly constructed
-                    // object, so Contains() (reference equality) would never catch a same-type duplicate.
-                    if (instance != null && !field.Any(c => c.GetType() == instance.GetType()))
+                    foreach (var instance in loader.GetInstances())
                     {
-                        field.Add(instance);
-                        InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
-
-                        // Add to keyword actions dictionary if applicable
-                        if (instance is IKeywordAction keywordAction &&
-                            !_registeredKeywordsDict.ContainsKey(keywordAction.GetName()))
+                        // Data duplication by type, not by reference: GetInstances() returns freshly constructed
+                        // objects, so Contains() (reference equality) would never catch a same-type duplicate.
+                        if (!field.Any(c => c.GetType() == instance.GetType()))
                         {
-                            _registeredKeywordsDict.Add(keywordAction.GetName(), keywordAction);
+                            field.Add(instance);
+                            InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+
+                            // Add to keyword actions dictionary if applicable
+                            if (instance is IKeywordAction keywordAction &&
+                                !_registeredKeywordsDict.ContainsKey(keywordAction.GetName()))
+                            {
+                                _registeredKeywordsDict.Add(keywordAction.GetName(), keywordAction);
+                            }
                         }
                     }
                 }
@@ -427,11 +429,13 @@ public class PluginRegistry : IPluginRegistry
 
                 foreach (var loader in _lazyFileSystemPlugins.ToList())
                 {
-                    var instance = loader.GetInstance();
-                    if (instance != null && !field.Contains(instance))
+                    foreach (var instance in loader.GetInstances())
                     {
-                        field.Add(instance);
-                        InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+                        if (!field.Contains(instance))
+                        {
+                            field.Add(instance);
+                            InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+                        }
                     }
                 }
 
@@ -457,11 +461,13 @@ public class PluginRegistry : IPluginRegistry
 
                 foreach (var loader in _lazyContextMenuPlugins.ToList())
                 {
-                    var instance = loader.GetInstance();
-                    if (instance != null && !field.Contains(instance))
+                    foreach (var instance in loader.GetInstances())
                     {
-                        field.Add(instance);
-                        InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+                        if (!field.Contains(instance))
+                        {
+                            field.Add(instance);
+                            InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+                        }
                     }
                 }
 
@@ -487,18 +493,20 @@ public class PluginRegistry : IPluginRegistry
 
                 foreach (var loader in _lazyKeywordActions.ToList())
                 {
-                    var instance = loader.GetInstance();
-                    if (instance != null && !field.Contains(instance))
+                    foreach (var instance in loader.GetInstances())
                     {
-                        field.Add(instance);
-
-                        // Add to dictionary for lookup
-                        if (!_registeredKeywordsDict.ContainsKey(instance.GetName()))
+                        if (!field.Contains(instance))
                         {
-                            _registeredKeywordsDict.Add(instance.GetName(), instance);
-                        }
+                            field.Add(instance);
 
-                        InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+                            // Add to dictionary for lookup
+                            if (!_registeredKeywordsDict.ContainsKey(instance.GetName()))
+                            {
+                                _registeredKeywordsDict.Add(instance.GetName(), instance);
+                            }
+
+                            InitializePluginIfNeeded(instance, loader.Manifest, loader.DllPath);
+                        }
                     }
                 }
 
@@ -715,6 +723,11 @@ public class PluginRegistry : IPluginRegistry
                         {
                             ProcessLoadedPlugin(plugin, manifest, dllName);
                         }
+
+                        // The cache only knows columnizers.
+                        var otherPlugins = AssemblyInspector.InspectAssembly(dllName);
+                        otherPlugins.HasColumnizer = false;
+                        _ = RegisterLazyPlugins(dllName, manifest, otherPlugins);
 
                         return true;
                     }
