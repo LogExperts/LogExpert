@@ -34,6 +34,8 @@ namespace LogExpert.UI.Tests;
 [SupportedOSPlatform("windows")]
 public sealed class MarkerWindowTests : IDisposable
 {
+    private const int DAY = 24 * 60 * 60 * 1000;
+
     private string _directory = null!;
     private string _fileName = null!;
     private Settings _settings = null!;
@@ -386,6 +388,19 @@ public sealed class MarkerWindowTests : IDisposable
         WaitForMarker(bar, MarkerCategory.Highlights, 20, 100, false);
         log.TimeshiftEnabled(false, "01:00:00");
         WaitForMarker(bar, MarkerCategory.Highlights, 20, 100, true);
+    }
+
+    [TestCase("12/Jan/2026:10:00:00 +0000", 2 * DAY)]
+    public void EditedTimestamp_SetsTheShift (string timestamp, int offset)
+    {
+        File.WriteAllLines(_fileName, Enumerable.Repeat("127.0.0.1 - - [10/Jan/2026:10:00:00 +0000] \"GET / HTTP/1.1\" 200 1 \"-\" \"-\"", 100));
+        var log = Open();
+        log.ForceColumnizer(new ClfColumnizer());
+        log.TimeshiftEnabled(true, "1.00:00:00");
+
+        Find<BufferedDataGridView>(log, "dataGridView").Rows[0].Cells[4].Value = timestamp;
+
+        Assert.That(log.CurrentColumnizer.GetTimeOffset(), Is.EqualTo(offset));
     }
 
     [Test, Explicit("Real-file marker responsiveness and memory experiment")]
