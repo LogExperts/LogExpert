@@ -7,7 +7,11 @@
 
     <RootNamespace>ColumnizerLib</RootNamespace>
 
-    <PackageId>LogExpert.ColumnizerLib</PackageId>
+    <PackageId>ColumnizerLib</PackageId>
+    <!-- The version of the plugin SDK, not of LogExpert. The next release publishes it if it is new. -->
+    <PackageVersion>2.0.0</PackageVersion>
+    <Description>SDK for writing LogExpert columnizer plugins. It is not needed to use LogExpert. How to write a plugin: https://github.com/LogExperts/LogExpert/blob/Development/src/docs/PLUGIN_DEVELOPMENT_GUIDE.md</Description>
+    <PackageReleaseNotes>Breaking changes since 1.21.0, plugins have to be built again. Columnizers have to implement ILogLineMemoryColumnizer, which no longer extends ILogLineColumnizer. IContextMenuEntry gets an ILogLineMemory. LogLine is a struct.</PackageReleaseNotes>
   </PropertyGroup>
 
   <ItemGroup>

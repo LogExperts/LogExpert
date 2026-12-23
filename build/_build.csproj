@@ -14,10 +14,6 @@
     <PackageReference Include="GitVersion.Core" Version="6.8.2" />
     <PackageReference Include="Microsoft.Build" Version="18.9.6" />
     <PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.9.6" />
-    <PackageReference Include="NuGet.CommandLine" Version="7.9.0">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
-    </PackageReference>
     <PackageReference Include="NuGet.Packaging" Version="7.9.0" />
     <PackageReference Include="NuGet.Versioning" Version="7.9.0" />
     <PackageReference Include="Nuke.Common" Version="10.1.0" />

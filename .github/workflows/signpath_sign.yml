@@ -120,7 +120,7 @@ jobs:
           path: |
             bin/LogExpert-Setup-*.exe
             bin/LogExpert.*.zip
-            bin/LogExpert.ColumnizerLib.*.nupkg
+            bin/ColumnizerLib.*.nupkg
             bin/SftpFileSystem.x64.*.zip
             bin/SftpFileSystem.x86.*.zip
             bin/chocolatey/logexpert.*.nupkg

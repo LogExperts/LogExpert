@@ -8,11 +8,13 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  id-token: write  # nuget.org Trusted Publishing
 
 jobs:
   release:
     runs-on: windows-latest
     name: Build and Release ${{ github.ref_name }}
+    environment: Production  # the Trusted Publishing policy on nuget.org requires it
 
     steps:
       - name: Checkout code
@@ -123,10 +125,37 @@ jobs:
           files: |
             bin/LogExpert-Setup-*.exe
             bin/LogExpert.*.zip
-            bin/LogExpert.ColumnizerLib.*.nupkg
+            bin/ColumnizerLib.*.nupkg
             bin/SftpFileSystem.x64.*.zip
             bin/SftpFileSystem.x86.*.zip
             bin/chocolatey/logexpert.*.nupkg
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      # The feeds come last, so an outage there does not hold up the GitHub release. Prereleases and
+      # manual runs are not published. The packages are the ones built above: --skip leaves out the
+      # targets that would build them again.
+      - name: Go back to the release tag
+        id: release-tag
+        if: github.event_name == 'release' && !github.event.release.prerelease && !contains(github.ref_name, '-')
+        run: git checkout --force ${{ github.sha }}  # the PR step has checked out Development
+
+      - name: Log in to nuget.org
+        id: nuget
+        if: steps.release-tag.outcome == 'success'
+        uses: NuGet/login@v1
+        with:
+          user: Hirogen
+
+      - name: Publish ColumnizerLib and LogExpert to nuget.org
+        if: steps.release-tag.outcome == 'success'
+        run: ./build.ps1 --target PublishNuget --skip --configuration Release
+        env:
+          NugetApiKey: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+
+      - name: Publish LogExpert to chocolatey.org
+        if: ${{ !cancelled() && steps.release-tag.outcome == 'success' }}  # even if nuget.org failed
+        run: ./build.ps1 --target PublishChocolatey --skip --configuration Release
+        env:
+          ChocolateyApiKey: ${{ secrets.CHOCOLATEY_API_KEY }}

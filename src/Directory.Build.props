@@ -43,8 +43,6 @@
     <RepositoryUrl>https://github.com/LogExperts/LogExpert</RepositoryUrl>
     <PackageTags>LogExpert, Columnizer, Logging, Windows, Winforms</PackageTags>
     <RepositoryType>git</RepositoryType>
-    <PackageReleaseNotes>https://github.com/LogExperts/LogExpert/releases/tag/v.1.40.4</PackageReleaseNotes>
-    <PackageVersion>1.40.4.0</PackageVersion>
     <Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
     <Product>LogExpert</Product>
     <Copyright>Copyright © LogExpert 2025</Copyright>

@@ -7,7 +7,6 @@ using Nuke.Common.ProjectModel;
 using Nuke.Common.Tooling;
 using Nuke.Common.Tools.DotNet;
 using Nuke.Common.Tools.GitVersion;
-using Nuke.Common.Tools.NuGet;
 using Nuke.Common.Utilities.Collections;
 using Nuke.GitHub;
 
@@ -53,6 +52,8 @@ partial class Build : NukeBuild
 
     AbsolutePath ChocolateyDirectory => BinDirectory / "chocolatey";
 
+    AbsolutePath ChocolateyPackage => ChocolateyDirectory / $"logexpert.{VersionString}.nupkg";
+
     AbsolutePath ChocolateyTemplateFiles => RootDirectory / "chocolatey";
 
     AbsolutePath SftpFileSystemPackagex86 => BinDirectory / "SftpFileSystemx86/";
@@ -76,6 +77,9 @@ partial class Build : NukeBuild
     [Parameter("Version file string")]
     string VersionFileString => $"{GitVersion.Major}.{GitVersion.Minor}.{GitVersion.Patch}";
 
+    // LogExpert does not start on another major version, so the Chocolatey package depends on exactly this one.
+    string DotNetVersion => TargetFrameworkRegex().Match((SourceDirectory / "LogExpert" / "LogExpert.csproj").ReadAllText()).Groups[1].Value.NotNullOrEmpty();
+
     [Parameter("Exclude file globs")]
     string[] ExcludeFileGlob => ["**/*.xml", "**/*.XML", "**/*.pdb"];
 
@@ -86,9 +90,9 @@ partial class Build : NukeBuild
 
     [Parameter("My variable", Name = "my_variable")] string MyVariable = null;
 
-    [Parameter("Nuget api key")] string NugetApiKey = null;
+    [Parameter("Nuget api key"), Secret] readonly string NugetApiKey = null;
 
-    [Parameter("Chocolatey api key")] string ChocolateyApiKey = null;
+    [Parameter("Chocolatey api key"), Secret] readonly string ChocolateyApiKey = null;
 
     [Parameter("GitHub Api key")] string GitHubApiKey = null;
 
@@ -97,7 +101,7 @@ partial class Build : NukeBuild
         (BinDirectory / $"LogExpert-Setup-{VersionString}.exe"),
         BinDirectory / $"LogExpert-CI-{VersionString}.zip",
         BinDirectory / $"LogExpert.{VersionString}.zip",
-        BinDirectory / $"LogExpert.ColumnizerLib.{VersionString}.nupkg",
+        .. BinDirectory.GlobFiles("ColumnizerLib.*.nupkg"),
         BinDirectory / $"SftpFileSystem.x64.{VersionString}.zip",
         BinDirectory / $"SftpFileSystem.x86.{VersionString}.zip",
         ChocolateyDirectory / $"logexpert.{VersionString}.nupkg"
@@ -269,9 +273,7 @@ partial class Build : NukeBuild
                 .SetProject(columnizerFolder / "ColumnizerLib.csproj")
                 .SetConfiguration(Configuration)
                 .SetOutputDirectory(BinDirectory)
-                .SetVersion(VersionString)
-                // Directory.Build.props pins PackageVersion, which would otherwise win over Version.
-                .SetProperty("PackageVersion", VersionString));
+                .EnableNoBuild());
         });
 
     Target Pack => _ => _
@@ -363,26 +365,21 @@ partial class Build : NukeBuild
             }
         });
 
-    Target PublishColumnizerNuget => _ => _
-        .DependsOn(ColumnizerLibCreate)
+    // The logexpert package on nuget.org is the one for Chocolatey.
+    Target PublishNuget => _ => _
+        .DependsOn(ColumnizerLibCreate, BuildChocolateyPackage)
     //.DependsOn(ColumnizerLibCreateNuget)
         .Requires(() => NugetApiKey)
         //.OnlyWhenDynamic(() => GitVersion.BranchName.Equals("master") || GitVersion.BranchName.Equals("origin/master"))
         .Executes(() =>
         {
-            BinDirectory.GlobFiles("**/LogExpert.ColumnizerLib.*.nupkg").ForEach(file =>
-            {
-                Log.Debug($"Publish nuget {file}");
-
-                NuGetTasks.NuGetPush(s =>
-                {
-                    s = s.SetApiKey(NugetApiKey)
-                        .SetSource("https://api.nuget.org/v3/index.json")
-                        .SetTargetPath(file);
-
-                    return s;
-                });
-            });
+            // A version that is already on nuget.org is skipped, so ColumnizerLib is only published with a new version in its csproj.
+            AbsolutePath[] packages = [BinDirectory.GlobFiles("ColumnizerLib.*.nupkg").Single(), ChocolateyPackage];
+            DotNetNuGetPush(s => s
+                .SetSource("https://api.nuget.org/v3/index.json")
+                .SetApiKey(NugetApiKey)
+                .EnableSkipDuplicate()
+                .CombineWith(packages, (settings, package) => settings.SetTargetPath(package)), completeOnFailure: true);
         });
 
     Target PublishChocolatey => _ => _
@@ -390,11 +387,16 @@ partial class Build : NukeBuild
         .Requires(() => ChocolateyApiKey)
         .Executes(() =>
         {
-            ChocolateyDirectory.GlobFiles("**/*.nupkg").ForEach(file =>
+            Chocolatey($"push {ChocolateyPackage} --key {ChocolateyApiKey:r} --source https://push.chocolatey.org/", exitHandler: process =>
             {
-                Log.Debug($"Publish chocolatey package {file}");
+                // Running a release again must not fail. choco mentions "already exists" for other errors as well.
+                if (process.ExitCode != 0 && process.Output.Any(line => line.Text.Contains("cannot be modified")))
+                {
+                    Log.Information("{Package} is already on chocolatey.org", ChocolateyPackage.Name);
+                    return;
+                }
 
-                Chocolatey($"push {file} --key {ChocolateyApiKey} --source https://push.chocolatey.org/", WorkingDirectory = ChocolateyDirectory);
+                process.AssertZeroExitCode();
             });
         });
 
@@ -425,7 +427,7 @@ partial class Build : NukeBuild
         });
 
     Target Publish => _ => _
-        .DependsOn(PublishChocolatey, PublishColumnizerNuget, PublishGithub);
+        .DependsOn(PublishChocolatey, PublishNuget, PublishGithub);
 
     Target PublishToAppveyor => _ => _
         .After(Publish, CreateSetup)
@@ -516,7 +518,7 @@ partial class Build : NukeBuild
     private void TransformTemplateFile(AbsolutePath path, bool deleteTemplate)
     {
         string text = path.ReadAllText();
-        text = text.Replace("##version##", VersionString);
+        text = text.Replace("##version##", VersionString).Replace("##dotnetversion##", DotNetVersion);
 
         AbsolutePath template = $"{TemplateRegex().Replace(path, "")}";
         template.WriteAllText(text);
@@ -528,6 +530,9 @@ partial class Build : NukeBuild
 
     [GeneratedRegex(@"\w\w{2}[_]p?[tso]?[erzliasx]+[_rhe]{5}", RegexOptions.IgnoreCase, "en-GB")]
     private static partial Regex SFTPPlugin();
+
+    [GeneratedRegex(@"<TargetFramework>net(\d+\.\d+)")]
+    private static partial Regex TargetFrameworkRegex();
 
     [GeneratedRegex("\\.template$")]
     private static partial Regex TemplateRegex();
