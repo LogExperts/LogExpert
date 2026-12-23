@@ -179,7 +179,7 @@ internal sealed class FileOperationService (
         // so LogTabWindow can set up the filter tooltip in OnFileOperationServiceFileOpened.
         // Note: AddFileTab already raised FileOpened once (for tab color/tooltip setup).
         // This second raise carries the FilterPipe for the filter-specific tooltip.
-        if (pipe.FilterParams.SearchText?.Length > 0)
+        if (pipe.FilterParams is { SearchText.Length: > 0 } or { OnlyHighlightedLines: true })
         {
             FileOpened?.Invoke(this, new FileOpenedEventArgs
             {

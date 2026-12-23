@@ -266,6 +266,8 @@ public class FilterPanelLayoutTests
         owner.Controls.Add(invertFilterCheckBox);
         var columnRestrictCheckBox = new CheckBox();
         owner.Controls.Add(columnRestrictCheckBox);
+        var onlyHighlightedCheckBox = new CheckBox();
+        owner.Controls.Add(onlyHighlightedCheckBox);
         var lblTextFilter = new Label();
         owner.Controls.Add(lblTextFilter);
         var lblFilterCount = new Label();
@@ -302,7 +304,7 @@ public class FilterPanelLayoutTests
         foreach (var control in new Control[] { pnlProFilterLabel, filterRangeComboBox, rangeCheckBox,
             lblBackSpread, lblForeSpread, lblfuzzy, knobControlFilterBackSpread,
             knobControlFilterForeSpread, knobControlFuzzy, invertFilterCheckBox, columnRestrictCheckBox,
-            btnFilterToTab, btnColumn, columnNamesLabel })
+            onlyHighlightedCheckBox, btnFilterToTab, btnColumn, columnNamesLabel })
         {
             pnlProFilter.Controls.Add(control);
         }
@@ -315,7 +317,7 @@ public class FilterPanelLayoutTests
                 filterTailCheckBox, syncFilterCheckBox, lblTextFilter, lblFilterCount),
             new AdvancedFilterLayoutControls(advancedFilterSplitContainer, pnlProFilter, advancedBackPanel,
                 pnlProFilterLabel, filterRangeComboBox, btnFilterToTab, btnColumn, rangeCheckBox,
-                invertFilterCheckBox, columnRestrictCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
+                invertFilterCheckBox, columnRestrictCheckBox, onlyHighlightedCheckBox, lblBackSpread, lblForeSpread, lblfuzzy,
                 columnNamesLabel, knobControlFilterBackSpread, knobControlFilterForeSpread, knobControlFuzzy,
                 Math.Max(0, owner.ClientSize.Width - advancedBackPanel.Right)));
     }

@@ -72,6 +72,7 @@ namespace LogExpert.UI.Controls.LogWindow
             lblfuzzy = new Label();
             knobControlFuzzy = new KnobControl();
             invertFilterCheckBox = new CheckBox();
+            onlyHighlightedCheckBox = new CheckBox();
             pnlProFilterLabel = new Panel();
             lblBackSpread = new Label();
             knobControlFilterBackSpread = new KnobControl();
@@ -469,6 +470,7 @@ namespace LogExpert.UI.Controls.LogWindow
             pnlProFilter.Controls.Add(lblfuzzy);
             pnlProFilter.Controls.Add(knobControlFuzzy);
             pnlProFilter.Controls.Add(invertFilterCheckBox);
+            pnlProFilter.Controls.Add(onlyHighlightedCheckBox);
             pnlProFilter.Controls.Add(pnlProFilterLabel);
             pnlProFilter.Controls.Add(lblBackSpread);
             pnlProFilter.Controls.Add(knobControlFilterBackSpread);
@@ -571,6 +573,18 @@ namespace LogExpert.UI.Controls.LogWindow
             helpToolTip.SetToolTip(invertFilterCheckBox, "Invert the search result");
             invertFilterCheckBox.UseVisualStyleBackColor = true;
             invertFilterCheckBox.CheckedChanged += OnInvertFilterCheckBoxCheckedChanged;
+            // 
+            // onlyHighlightedCheckBox
+            // 
+            onlyHighlightedCheckBox.AutoSize = true;
+            onlyHighlightedCheckBox.Location = new Point(700, 7);
+            onlyHighlightedCheckBox.Name = "onlyHighlightedCheckBox";
+            onlyHighlightedCheckBox.Size = new Size(125, 17);
+            onlyHighlightedCheckBox.TabIndex = 9;
+            onlyHighlightedCheckBox.Text = "Only highlighted lines";
+            helpToolTip.SetToolTip(onlyHighlightedCheckBox, "Show only lines that the current highlight group marks. Without a search text, all of them are shown.");
+            onlyHighlightedCheckBox.UseVisualStyleBackColor = true;
+            onlyHighlightedCheckBox.CheckedChanged += OnOnlyHighlightedCheckBoxCheckedChanged;
             // 
             // pnlProFilterLabel
             // 
@@ -1227,6 +1241,7 @@ namespace LogExpert.UI.Controls.LogWindow
         private System.Windows.Forms.ContextMenuStrip bookmarkContextMenuStrip;
         private System.Windows.Forms.ToolStripMenuItem deleteBookmarksToolStripMenuItem;
         private System.Windows.Forms.CheckBox columnRestrictCheckBox;
+        private System.Windows.Forms.CheckBox onlyHighlightedCheckBox;
         private System.Windows.Forms.Button btnColumn;
         private System.Windows.Forms.ContextMenuStrip columnContextMenuStrip;
         private System.Windows.Forms.ToolStripMenuItem freezeLeftColumnsUntilHereToolStripMenuItem;

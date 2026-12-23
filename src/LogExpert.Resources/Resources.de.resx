@@ -295,6 +295,9 @@
   <data name="LogWindow_UI_CheckBox_InvertMatch" xml:space="preserve">
 		<value>Match invertieren</value>
 	</data>
+  <data name="LogWindow_UI_CheckBox_OnlyHighlightedLines" xml:space="preserve">
+		<value>Nur Highlightzeilen</value>
+	</data>
   <data name="LogWindow_UI_CheckBox_RangeSearch" xml:space="preserve">
 		<value>Bereich durchsuchen</value>
 	</data>
@@ -564,6 +567,9 @@ Damit die anderen Fenster beim Auswählen einer Zeile (Mausklick oder Pfeiltaste
   <data name="LogWindow_UI_CheckBox_ToolTip_InvertMatch" xml:space="preserve">
 		<value>Invertieren des Suchresultats</value>
 	</data>
+  <data name="LogWindow_UI_CheckBox_ToolTip_OnlyHighlightedLines" xml:space="preserve">
+		<value>Zeigt nur Zeilen, die die aktuelle Highlightgruppe markiert. Ohne Suchtext werden alle davon angezeigt.</value>
+	</data>
   <data name="LogWindow_UI_CheckBox_ToolTip_FilterTail" xml:space="preserve">
 		<value>Filterung des Dateiendes (dadurch wird die Filteranzeige aktuelle gehalten, wenn Dateiänderungen stattfinden)</value>
 	</data>
@@ -611,6 +617,9 @@ Damit die anderen Fenster beim Auswählen einer Zeile (Mausklick oder Pfeiltaste
 	</data>
   <data name="LogTabWindow_UI_LogWindow_ToolTip_InvertMatch" xml:space="preserve">
 		<value>(Invertiere Match)</value>
+	</data>
+  <data name="LogTabWindow_UI_LogWindow_ToolTip_OnlyHighlightedLines" xml:space="preserve">
+		<value>(Nur Highlightzeilen)</value>
 	</data>
   <data name="LogTabWindow_UI_LogWindow_Tooltip_ColumnRestrict" xml:space="preserve">
 		<value>Spalten restriktion</value>

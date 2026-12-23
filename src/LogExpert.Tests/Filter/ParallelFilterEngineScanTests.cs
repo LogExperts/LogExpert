@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Text;
 
 using ColumnizerLib;
@@ -5,8 +6,10 @@ using ColumnizerLib;
 using LogExpert.Core.Callback;
 using LogExpert.Core.Classes.Columnizer;
 using LogExpert.Core.Classes.Filter;
+using LogExpert.Core.Classes.Highlight;
 using LogExpert.Core.Classes.Log;
 using LogExpert.Core.Classes.Log.ProgressReporters;
+using LogExpert.Core.Classes.Marker;
 using LogExpert.Core.Entities;
 using LogExpert.Core.Interfaces;
 
@@ -21,6 +24,7 @@ namespace LogExpert.Tests.Filter;
 public sealed class ParallelFilterEngineScanTests
 {
     private const int LINE_COUNT = 20_000;
+    private static readonly ColumnizerCallback _columnizerCallback = new(Mock.Of<ILogLineSource>());
 
     private string _logFile = null!;
     private LogfileReader _reader = null!;
@@ -87,6 +91,10 @@ public sealed class ParallelFilterEngineScanTests
         yield return Case("range", false, new FilterParams { SearchText = "stack", RangeSearchText = "error", IsRangeSearch = true });
         yield return Case("inverted range", false, new FilterParams { SearchText = "stack", RangeSearchText = "error", IsRangeSearch = true, IsInvert = true });
         yield return Case("range across several chunks", false, new FilterParams { SearchText = "10:01:01.061", RangeSearchText = "10:59:59", IsRangeSearch = true, IsInvert = true });
+        yield return Case("highlighted lines", true, Highlighted("", new HighlightEntry { SearchText = "module 1", BackgroundColor = Color.Red },
+            new HighlightEntry { SearchText = "^error", IsRegex = true, IsBold = true }));
+        yield return Case("highlighted lines with text", true, Highlighted("code=5", new HighlightEntry { SearchText = "module 1", BackgroundColor = Color.Red }));
+        yield return Case("highlighted word in a column", true, Highlighted("", new HighlightEntry { SearchText = "^10:05", IsRegex = true, IsWordMatch = true, ForegroundColor = Color.Red }));
         yield return Case("range with the same start and end", false, new FilterParams { SearchText = "stack", RangeSearchText = "stack", IsRangeSearch = true });
     }
 
@@ -100,7 +108,7 @@ public sealed class ParallelFilterEngineScanTests
         }
 
         var expected = new SerialFilterEngine().Run(filterParams, new ColumnizerCallback(_source), CancellationToken.None);
-        Assert.That(expected.HitLines, filterParams.SearchText is "" || (filterParams.SearchText == "nowhere" && !filterParams.IsInvert) ? Is.Empty : Is.Not.Empty, "the case tests nothing");
+        Assert.That(expected.HitLines, filterParams is { SearchText: "", OnlyHighlightedLines: false } || (filterParams.SearchText == "nowhere" && !filterParams.IsInvert) ? Is.Empty : Is.Not.Empty, "the case tests nothing");
 
         _source.LinesRead = 0;
         AssertEqual(new ParallelFilterEngine(chunkCount: 7, _reader).Run(filterParams, new ColumnizerCallback(_source), CancellationToken.None), expected);
@@ -108,6 +116,17 @@ public sealed class ParallelFilterEngineScanTests
 
         // In chunks, as for a file that can not be scanned.
         AssertEqual(new ParallelFilterEngine(chunkCount: 7).Run(filterParams, new ColumnizerCallback(_source), CancellationToken.None), expected);
+    }
+
+    private static FilterParams Highlighted (string searchText, params HighlightEntry[] rules)
+    {
+        return new FilterParams
+        {
+            SearchText = searchText,
+            OnlyHighlightedLines = true,
+            HighlightCriteria = MarkerCriteria.ForHighlights(rules),
+            HighlightColumns = () => (_, line) => new TimestampColumnizer().SplitLine(_columnizerCallback, line).ColumnValues
+        };
     }
 
     private static void AssertEqual (FilterRun run, FilterRun expected)

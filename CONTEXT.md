@@ -184,6 +184,12 @@ split is two *apply phases* of the **Session Snapshot**, not a partial read).
   currently holds in its filter panel. Per-window state: it is what a **Session
   File** saves and restores, and it is not an entry of the **Saved Filter
   List**. A Filter Pipe tab gets its own, cloned when the tab is created.
+- **Only highlighted lines** (`FilterParams.OnlyHighlightedLines`) — Filter
+  option: a hit must also match a visible rule of the current **Highlight
+  Group**, by the same rules as the highlight markers (`MarkerCriteria`).
+  Without a search text, every highlighted line is a hit. The rules are copied
+  when the filter starts. The **Window Filter** starts again when they
+  change; a Filter Pipe keeps its copy until its Session File is loaded again.
 - **Saved Filter List** (`Settings.FilterList`) — The application-wide list of
   filters the user explicitly saved from the filter panel, shown in the filter
   save list. Global, never per-window, and never restored from a Session File.

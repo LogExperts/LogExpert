@@ -2236,6 +2236,15 @@ namespace LogExpert {
         }
         
         /// <summary>
+        ///   查找类似 (Only highlighted lines) 的本地化字符串。
+        /// </summary>
+        public static string LogTabWindow_UI_LogWindow_ToolTip_OnlyHighlightedLines {
+            get {
+                return ResourceManager.GetString("LogTabWindow_UI_LogWindow_ToolTip_OnlyHighlightedLines", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Main Menu 的本地化字符串。
         /// </summary>
         public static string LogTabWindow_UI_MenuStrip_MainMenu {
@@ -3457,6 +3466,15 @@ namespace LogExpert {
         }
         
         /// <summary>
+        ///   查找类似 Only highlighted lines 的本地化字符串。
+        /// </summary>
+        public static string LogWindow_UI_CheckBox_OnlyHighlightedLines {
+            get {
+                return ResourceManager.GetString("LogWindow_UI_CheckBox_OnlyHighlightedLines", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Range search 的本地化字符串。
         /// </summary>
         public static string LogWindow_UI_CheckBox_RangeSearch {
@@ -3543,6 +3561,15 @@ namespace LogExpert {
         public static string LogWindow_UI_CheckBox_ToolTip_InvertMatch {
             get {
                 return ResourceManager.GetString("LogWindow_UI_CheckBox_ToolTip_InvertMatch", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Show only lines that the current highlight group marks. Without a search text, all of them are shown. 的本地化字符串。
+        /// </summary>
+        public static string LogWindow_UI_CheckBox_ToolTip_OnlyHighlightedLines {
+            get {
+                return ResourceManager.GetString("LogWindow_UI_CheckBox_ToolTip_OnlyHighlightedLines", resourceCulture);
             }
         }
         
