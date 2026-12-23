@@ -12,9 +12,9 @@ namespace LogExpert.Core.Classes.Log.Streamreaders;
 /// ReadOnlyMemory&lt;char&gt; slices without allocating per-line strings.
 /// </summary>
 /// <remarks>
-/// <see cref="PositionAwareStreamReaderBase.Position"/> advances by the raw bytes of each line, so it
-/// stays exact for any line ending and for bytes that are invalid in the encoding (ADR 0010).
-/// <see cref="ReadChar"/> reads through the base <see cref="StreamReader"/>; do not interleave it with
+/// <see cref="PositionAwareStreamReaderBase.Position"/> advances by the raw bytes of each line or character,
+/// so it stays exact for any line ending and for bytes that are invalid in the encoding (ADR 0010).
+/// <see cref="ReadChar"/> may already have decoded part of the next character; do not interleave it with
 /// <see cref="TryReadLine"/> without setting the position in between.
 /// </remarks>
 public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, ILogStreamReaderMemory
@@ -49,6 +49,12 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
     private uint _lfUnit;
     private bool _asciiCompatible;
     private bool _isUtf16LittleEndian;
+
+    private Decoder _decoder;        // only ReadChar decodes with it; a line is decoded on its own
+    private char[] _decodedChars;
+    private int _decodedCount;
+    private int _nextDecoded;
+    private bool _decoderPending;    // the decoder may hold the first bytes of a character
 
     private readonly List<char[]> _completedBlocks = [];
 
@@ -163,6 +169,59 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
         }
     }
 
+    /// <summary>
+    /// Reads the next character, or returns -1 at the end of the file. A later call reads what was appended since.
+    /// </summary>
+    /// <remarks>
+    /// The position advances when bytes are decoded: both halves of a surrogate pair count with the first one, and
+    /// a broken sequence is only recognized by the bytes after it, which then count with it.
+    /// </remarks>
+    public override int ReadChar ()
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, GetType());
+
+        if (_nextDecoded < _decodedCount)
+        {
+            return _decodedChars[_nextDecoded++];
+        }
+
+        EnsureInitialized();
+
+        try
+        {
+            while (true)
+            {
+                if (_byteEnd - _byteStart < _unitSize)
+                {
+                    Refill();
+                    if (!_eof)
+                    {
+                        continue;
+                    }
+
+                    // The end of the file completes a broken character. Part of a code unit stays for the next read:
+                    // counting it would shift every later code unit.
+                    return _decoderPending && Decode(0, flush: true) ? _decodedChars[_nextDecoded++] : -1;
+                }
+
+                if (!_decoderPending && TryGetPlainChar(out var plainChar))
+                {
+                    ConsumeBytes(_unitSize);
+                    return plainChar;
+                }
+
+                if (Decode(_unitSize, flush: false))
+                {
+                    return _decodedChars[_nextDecoded++];
+                }
+            }
+        }
+        catch (IOException)
+        {
+            return -1;
+        }
+    }
+
     public void ReturnMemory (ReadOnlyMemory<char> memory)
     {
         // Bulk return via DetachBlocks()/Dispose(). Individual return not needed.
@@ -204,6 +263,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
 
         _initialized = true;
         _byteBuffer ??= ArrayPool<byte>.Shared.Rent(ReadSize);
+        _decoder?.Reset();
 
         if (_unitSize == 0)
         {
@@ -297,6 +357,34 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
                     return index < 0 ? -1 : index * 4;
                 }
         }
+    }
+
+    // A code unit that is a character by itself, unless it completes one that the decoder holds.
+    private bool TryGetPlainChar (out char plainChar)
+    {
+        if (_asciiCompatible)
+        {
+            plainChar = (char)_byteBuffer[_byteStart];
+            return char.IsAscii(plainChar);
+        }
+
+        plainChar = _isUtf16LittleEndian ? (char)UnitAt(0) : '\0';
+        return _isUtf16LittleEndian && !char.IsSurrogate(plainChar);
+    }
+
+    // Returns whether the bytes completed at least one character. Decoding unit by unit keeps the position exact.
+    private bool Decode (int byteCount, bool flush)
+    {
+        _decoder ??= Encoding.GetDecoder();
+        _decodedChars ??= new char[Encoding.GetMaxCharCount(_unitSize)];
+
+        _decodedCount = _decoder.GetChars(_byteBuffer.AsSpan(_byteStart, byteCount), _decodedChars, flush);
+        _nextDecoded = 0;
+
+        // A plain character that comes out as itself shows that nothing is left in the decoder.
+        _decoderPending = !flush && !(TryGetPlainChar(out var plainChar) && _decodedCount > 0 && _decodedChars[_decodedCount - 1] == plainChar);
+        ConsumeBytes(byteCount);
+        return _decodedCount > 0;
     }
 
     // A line is decoded on its own: a sequence cut short by the terminator becomes U+FFFD in this line.
@@ -452,11 +540,7 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
         var bytesRead = GetByteStream().Read(_byteBuffer, _byteEnd, requested);
         _byteEnd += bytesRead;
         _lastReadShort = bytesRead < requested;
-
-        if (bytesRead == 0)
-        {
-            _eof = true;
-        }
+        _eof = bytesRead == 0;
     }
 
     // Only value-type fields: the base constructor calls this before the fields are initialized.
@@ -469,9 +553,10 @@ public class PositionAwareStreamReaderDirect : PositionAwareStreamReaderBase, IL
         _eof = false;
         _lastReadShort = false;
         _truncating = false;
+        _decodedCount = 0;
+        _nextDecoded = 0;
+        _decoderPending = false;
         _initialized = false;
-
-        base.ResetReader();
     }
 
     protected override void Dispose (bool disposing)

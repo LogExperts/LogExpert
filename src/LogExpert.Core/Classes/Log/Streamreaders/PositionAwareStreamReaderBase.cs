@@ -10,10 +10,8 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
     #region Fields
 
     private readonly BufferedStream _stream;
-    private readonly StreamReader _reader;
 
     private readonly int _preambleLength;
-    private readonly int _posIncPrecomputed;
 
     private long _position;
 
@@ -51,10 +49,7 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
 
         (_preambleLength, Encoding? detectedEncoding) = DetectPreambleLength(_stream);
 
-        var usedEncoding = DetermineEncoding(encodingOptions, detectedEncoding);
-        _posIncPrecomputed = GetPosIncPrecomputed(usedEncoding);
-
-        _reader = new StreamReader(_stream, usedEncoding, true);
+        Encoding = DetermineEncoding(encodingOptions, detectedEncoding);
 
         Position = 0;
     }
@@ -88,7 +83,7 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
         }
     }
 
-    public sealed override Encoding Encoding => _reader.CurrentEncoding;
+    public sealed override Encoding Encoding { get; }
 
     public sealed override bool IsBufferComplete => true;
 
@@ -110,48 +105,15 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
         if (disposing)
         {
             _stream.Dispose();
-            _reader.Dispose();
             IsDisposed = true;
         }
     }
 
-    //TODO This is unsafe and should be refactored
-    public override unsafe int ReadChar ()
-    {
-        ObjectDisposedException.ThrowIf(IsDisposed, GetType());
-
-        try
-        {
-            var readInt = _reader.Read();
-            if (readInt != -1)
-            {
-                var readChar = (char)readInt;
-                if (_posIncPrecomputed != 0)
-                {
-                    _position += _posIncPrecomputed;
-                }
-                else
-                {
-                    _position += _reader.CurrentEncoding.GetByteCount(&readChar, 1);
-                }
-            }
-
-            return readInt;
-        }
-        catch (IOException)
-        {
-            return -1;
-        }
-    }
-
-    protected virtual void ResetReader ()
-    {
-        _reader.DiscardBufferedData();
-    }
+    protected abstract void ResetReader ();
 
     /// <summary>
     /// The raw byte stream, positioned where <see cref="Position"/> points (past the preamble), for
-    /// readers that decode bytes themselves; <see cref="ReadChar"/> reads through the base StreamReader.
+    /// readers that decode bytes themselves.
     /// </summary>
     protected Stream GetByteStream ()
     {
@@ -211,36 +173,6 @@ public abstract class PositionAwareStreamReaderBase : LogStreamReaderBase
         }
 
         return (0, null);
-    }
-
-    /// <summary>
-    /// Bytes to advance the position by per character read, or 0 for "measure the character".
-    /// </summary>
-    /// <remarks>
-    /// The fallback is keyed on <see cref="Encoding.IsSingleByte"/>, not on "everything else is one
-    /// byte": a variable-width code page such as GB2312 (one byte per ASCII character, two per Chinese
-    /// one) is neither a <see cref="UTF8Encoding"/> nor a <see cref="UnicodeEncoding"/>, and counting it
-    /// as one byte per character drifts the position on the first non-ASCII character.
-    /// </remarks>
-    public static int GetPosIncPrecomputed (Encoding usedEncoding)
-    {
-        ArgumentNullException.ThrowIfNull(usedEncoding);
-
-        switch (usedEncoding)
-        {
-            case UTF8Encoding:
-                {
-                    return 0;
-                }
-            case UnicodeEncoding:
-                {
-                    return 2;
-                }
-            default:
-                {
-                    return usedEncoding.IsSingleByte ? 1 : 0;
-                }
-        }
     }
 
     #endregion

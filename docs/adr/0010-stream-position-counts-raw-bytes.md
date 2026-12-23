@@ -16,5 +16,5 @@ We decided that **`Position` always equals the raw bytes consumed, whatever they
 
 ## Consequences
 
-- Every read path must keep this invariant. `ReadChar()`, which XML mode uses, still counts re-encoded characters (#757).
+- Every read path must keep this invariant. `ReadChar()`, which XML mode uses, decodes the raw bytes one code unit at a time and counts the bytes it decoded (#757).
 - Settings saved with the removed `ReaderType` still load: the unknown member is ignored.
