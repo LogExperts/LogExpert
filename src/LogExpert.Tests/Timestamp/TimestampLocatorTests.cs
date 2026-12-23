@@ -159,10 +159,12 @@ public class TimestampLocatorTests
         readerMock.Verify(r => r.GetLogLineMemory(It.IsAny<int>()), Times.Never);
     }
 
-    [Test]
-    public void FindBackward_RoundToSeconds_ZeroesTheMillisecondComponent ()
+    [TestCase("2026-01-01 10:00:00.750")]
+    [TestCase("2026-01-01 10:00:00.750300")]
+    [TestCase("2026-01-01 10:00:00.0000001")]
+    public void FindBackward_RoundToSeconds_RemovesTheFraction (string text)
     {
-        var locator = LocatorOver("2026-01-01 10:00:00.750");
+        var locator = LocatorOver(text);
 
         var (timestamp, _) = locator.FindBackward(0, 1, roundToSeconds: true);
 
@@ -312,10 +314,12 @@ public class TimestampLocatorTests
         });
     }
 
-    [Test]
-    public void FindForward_RoundToSeconds_ZeroesTheMillisecondComponent ()
+    [TestCase("2026-01-01 10:00:00.750")]
+    [TestCase("2026-01-01 10:00:00.750300")]
+    [TestCase("2026-01-01 10:00:00.0000001")]
+    public void FindForward_RoundToSeconds_RemovesTheFraction (string text)
     {
-        var locator = LocatorOver("2026-01-01 10:00:00.750");
+        var locator = LocatorOver(text);
 
         var (timestamp, _) = locator.FindForward(0, 1, roundToSeconds: true);
 
@@ -527,6 +531,23 @@ public class TimestampLocatorTests
         Assert.That(line, Is.EqualTo(1));
     }
 
+    // Like dragging the time in the toolbar: it starts at the rounded time of the selected line.
+    [Test]
+    public void FindLine_OneSecondAfterALineWithMicroseconds_ReturnsTheFirstLineOfThatSecond ()
+    {
+        var locator = LocatorOver(
+            "2026-01-01 10:00:00.500300",
+            "2026-01-01 10:00:01.100100",
+            "2026-01-01 10:00:01.200100",
+            "2026-01-01 10:00:01.300100",
+            "2026-01-01 10:00:01.400900");
+
+        var (selected, _) = locator.FindBackward(0, 5, roundToSeconds: true);
+        var line = locator.FindLine(selected.AddSeconds(1), fromLine: 0, lineCount: 5, roundToSeconds: true);
+
+        Assert.That(line, Is.EqualTo(1));
+    }
+
     [TestCase(0, TestName = "FindLine_RangeOfOneLine_FindsIt")]
     [TestCase(1, TestName = "FindLine_RangeOfTwoLines_FindsTheSecond")]
     public void FindLine_NarrowRange_StillFindsTheExactLine (int targetLine)
@@ -712,7 +733,7 @@ public class TimestampLocatorTests
             : At(text);
     }
 
-    /// <summary>Parses "yyyy-MM-dd HH:mm:ss" with an optional ".fff" fraction.</summary>
+    /// <summary>Parses "yyyy-MM-dd HH:mm:ss" with an optional fraction.</summary>
     private static DateTime At (string text) => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.None);
 
     private static ILogLineMemory LineOf (string text)
